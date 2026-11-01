@@ -96,6 +96,12 @@ export function yearOutlook({
     // Shown as its own step rather than folded into the result: a reader who
     // knows the balance says 116,281 needs to see where the extra came from.
     expectedIncome: roundMoney(due),
+    // Reported, not just consumed. The panel draws the projection as a chain
+    // of steps, and a step that is in the arithmetic but not on the screen
+    // makes the result impossible to check by eye — which is exactly how
+    // ₪62,400 of simulated income looked like it had been ignored.
+    plannedIncome: roundMoney(income),
+    plannedSpend: roundMoney(sim),
     projected: roundMoney(projected),
     // The season's movement so far, which is what makes `opening` worth
     // showing beside the rest rather than as a lone figure.

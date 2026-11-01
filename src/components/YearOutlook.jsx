@@ -13,6 +13,30 @@ import { money } from '../lib/format'
  * which is the case that makes it worth building: a plan adding sponsorship
  * changes the year-end figure, and nothing else on the page showed that.
  */
+/**
+ * One signed step in the chain, drawn only when it is not zero.
+ *
+ * The sign and the digits are ONE isolated run: split apart, the bidi
+ * algorithm moves the sign to the far end of the number and "+1,400.00" is
+ * printed as "1,400.00+", which reads as something else entirely.
+ */
+function Step({ when, label, negative = false }) {
+  const v = Number(when) || 0
+  if (v === 0) return null
+  const down = negative ? v > 0 : v < 0
+  return (
+    <>
+      <div className="outlook-arrow" aria-hidden="true">←</div>
+      <div>
+        <span>{label}</span>
+        <b className="mono" dir="ltr">
+          {`${down ? '\u2212' : '+'}${money(Math.abs(v))}`}
+        </b>
+      </div>
+    </>
+  )
+}
+
 export default function YearOutlook({ outlook, isSimulation = false }) {
   const { t } = useI18n()
   if (!outlook) return null
@@ -35,22 +59,13 @@ export default function YearOutlook({ outlook, isSimulation = false }) {
           <span>{t('balanceToday')}</span>
           <b className="mono">{money(outlook.balanceNow)}</b>
         </div>
-        {/* Only when there is any. Most seasons have none, and a zero here
-            would be a step in the sentence that says nothing. */}
-        {outlook.expectedIncome !== 0 && (
-          <>
-            <div className="outlook-arrow" aria-hidden="true">←</div>
-            <div>
-              <span>{t('expectedToArrive')}</span>
-              {/* Sign and digits in one isolated run, like the subtraction
-                  below: split apart, the bidi algorithm moves the sign to the
-                  far end of the number. */}
-              <b className="mono" dir="ltr">
-                {`${outlook.expectedIncome < 0 ? '\u2212' : '+'}${money(Math.abs(outlook.expectedIncome))}`}
-              </b>
-            </div>
-          </>
-        )}
+        {/* Every step that moves the number gets a line, and only the steps
+            that are not zero. A figure inside the arithmetic but missing from
+            the chain cannot be checked by eye — and the reader's first
+            conclusion is that it was ignored, not that it was hidden. */}
+        <Step when={outlook.expectedIncome} label={t('expectedToArrive')} />
+        <Step when={outlook.plannedIncome} label={t('plannedIncome')} />
+        <Step when={outlook.plannedSpend} label={t('unbudgetedSpend')} negative />
         <div className="outlook-arrow" aria-hidden="true">←</div>
         <div>
           {/* Stated as a subtraction, not folded silently into the result — the

@@ -148,7 +148,8 @@ export default function Dashboard() {
     budgeted: budgets.filter((b) => ts.matches(b.team_scope))
       .reduce((s, b) => s + (Number(b.amount) || 0), 0),
     spent: totals.expense,
-  }), [openingTotal, cashOnHand, budgets, ts, totals])
+    expectedIncome: expected,
+  }), [openingTotal, cashOnHand, expected, budgets, ts, totals])
 
   // Reserved money is a third quantity — not a budget, not a request — so it
   // is shown by subtracting it from what can be spent rather than folded into

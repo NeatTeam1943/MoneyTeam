@@ -24,6 +24,34 @@ import { roundMoney, toNumber } from './money'
  * An UNDER-spend of a budget is not income — money not spent was never
  * received. So planned income adds, planned spend subtracts, and the untouched
  * remainder of the budget stays committed either way.
+ *
+ * ── Commitment, when the caller already knows it ───────────────────────────
+ *
+ * `committed` can be passed in instead of being derived from budgeted − spent,
+ * and the simulation has to, because there the two overlap. A purchase ticked
+ * in the simulation usually comes OUT OF a budget that is also sitting in
+ * "budgeted and not yet spent" — so subtracting the whole unspent allowance
+ * AND the purchase on top charged the same shekel twice. Per budget the money
+ * that will actually leave is whichever is larger, the plan or the allowance
+ * still unspent; it is never their sum.
+ *
+ * ── Money already committed but not yet arrived ─────────────────────────────
+ *
+ * Since migration 57 a post-dated cheque is deliberately outside `balanceNow`:
+ * it is not in the bank and the balance must not pretend otherwise. But the
+ * year-end projection is a different question — by then the cheque will have
+ * cleared — so leaving it out made the projection understate the year by the
+ * full value of every cheque the team is holding. `expectedIncome` puts it
+ * back for the projection only, which is the one figure whose horizon is far
+ * enough away for it to be true.
+ *
+ * Caveat, stated rather than silently assumed: this is every dated-ahead
+ * movement on the accounts, not only the ones falling inside this season. It
+ * is the same looseness `balanceNow` already has — accounts are shared and
+ * span seasons — and a cheque due after the season ends would be counted a
+ * little early. Narrowing it would mean dating the expectation per season,
+ * which is not worth the machinery for a team whose payments land within the
+ * year.
  */
 export function yearOutlook({
   opening = 0,
@@ -32,6 +60,8 @@ export function yearOutlook({
   spent = 0,
   plannedIncome = 0,
   plannedSpend = 0,
+  expectedIncome = 0,
+  committed: committedIn = null,
 } = {}) {
   const open = toNumber(opening)
   const now = toNumber(balanceNow)
@@ -41,19 +71,31 @@ export function yearOutlook({
   // What the plan still allows. Floored at zero: an overspent budget has no
   // remaining commitment, and a negative one would quietly credit the
   // projection for going over — the opposite of the truth.
-  const committed = Math.max(0, plan - out)
+  //
+  // A caller that has already worked this out per budget passes it, because
+  // summing the budgets first loses the netting against planned spend.
+  const committed = committedIn === null
+    ? Math.max(0, plan - out)
+    : Math.max(0, toNumber(committedIn))
 
   const income = toNumber(plannedIncome)
   const sim = toNumber(plannedSpend)
+  // Net on purpose: a future-dated EXPENSE is a commitment too, and counting
+  // only the incoming half would make the projection flatter.
+  const due = toNumber(expectedIncome)
 
-  // Simulated income arrives, simulated spend leaves, and whatever the budget
-  // still allows is subtracted whether or not the simulation touched it.
-  const projected = now + income - sim - committed
+  // Simulated income arrives, simulated spend leaves, money already on its way
+  // lands, and whatever the budget still allows is subtracted whether or not
+  // the simulation touched it.
+  const projected = now + income + due - sim - committed
 
   return {
     opening: roundMoney(open),
     balanceNow: roundMoney(now),
     committed: roundMoney(committed),
+    // Shown as its own step rather than folded into the result: a reader who
+    // knows the balance says 116,281 needs to see where the extra came from.
+    expectedIncome: roundMoney(due),
     projected: roundMoney(projected),
     // The season's movement so far, which is what makes `opening` worth
     // showing beside the rest rather than as a lone figure.

@@ -225,6 +225,7 @@ export default function Reports() {
     balanceNow: balances.reduce((s, b) => s + (Number(b.balance) || 0), 0),
     budgeted: budgetRows.reduce((s, r) => s + (Number(r.amount) || 0), 0),
     spent: budgetRows.reduce((s, r) => s + (Number(r.spent) || 0), 0),
+    expectedIncome: balances.reduce((s, b) => s + (Number(b.expected) || 0), 0),
   }), [opening, balances, budgetRows])
 
   const alerts = useMemo(() => reportAlerts(budgetRows), [budgetRows])

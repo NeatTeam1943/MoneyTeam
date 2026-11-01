@@ -35,6 +35,22 @@ export default function YearOutlook({ outlook, isSimulation = false }) {
           <span>{t('balanceToday')}</span>
           <b className="mono">{money(outlook.balanceNow)}</b>
         </div>
+        {/* Only when there is any. Most seasons have none, and a zero here
+            would be a step in the sentence that says nothing. */}
+        {outlook.expectedIncome !== 0 && (
+          <>
+            <div className="outlook-arrow" aria-hidden="true">←</div>
+            <div>
+              <span>{t('expectedToArrive')}</span>
+              {/* Sign and digits in one isolated run, like the subtraction
+                  below: split apart, the bidi algorithm moves the sign to the
+                  far end of the number. */}
+              <b className="mono" dir="ltr">
+                {`${outlook.expectedIncome < 0 ? '\u2212' : '+'}${money(Math.abs(outlook.expectedIncome))}`}
+              </b>
+            </div>
+          </>
+        )}
         <div className="outlook-arrow" aria-hidden="true">←</div>
         <div>
           {/* Stated as a subtraction, not folded silently into the result — the

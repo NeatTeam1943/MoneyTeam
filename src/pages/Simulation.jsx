@@ -263,16 +263,6 @@ export default function Simulation() {
   // justified building it: a simulation that adds expected sponsorship
   // changes where the season lands, and nothing else here showed that —
   // the other figures all stop at today's balance.
-  const outlook = useMemo(() => yearOutlook({
-    opening: (opening || []).reduce((s, b) => s + (Number(b.balance) || 0), 0),
-    balanceNow: balances.reduce((s, b) => s + (Number(b.balance) || 0), 0),
-    budgeted: budgets.filter((b) => ts.matches(b.team_scope))
-      .reduce((s, b) => s + (Number(b.amount) || 0), 0),
-    spent: lines.filter((l) => ts.matches(l.team_scope))
-      .reduce((s, l) => s + (Number(l.amount) || 0), 0),
-    plannedIncome,
-    plannedSpend,
-  }), [opening, balances, budgets, lines, ts, plannedIncome, plannedSpend])
   const goingNegative = newlyNegative(projectedAccounts)
 
   // ---- projected budget burn ----------------------------------------------
@@ -304,6 +294,50 @@ export default function Simulation() {
   const unbudgeted = useMemo(
     () => [...selected, ...scopedExtras].filter((r) => !budgetForCategory(r.category_id)),
     [selected, scopedExtras, budgets])   // eslint-disable-line react-hooks/exhaustive-deps
+
+  /**
+   * What will actually leave the accounts between now and year end.
+   *
+   * Not "every unspent budget shekel PLUS everything ticked". A purchase you
+   * tick usually comes out of a budget that is itself sitting in "budgeted and
+   * not yet spent", so adding the two charged the same money twice and made
+   * the projection look far worse than the plan really is — by the full value
+   * of every budgeted item in the basket.
+   *
+   * Per budget it is whichever is larger: the plan, or the allowance still
+   * unspent. Spending inside a budget CONSUMES the allowance; it does not add
+   * to it. Floored at zero, because a budget already overspent commits nothing
+   * further and a negative would credit the projection for going over.
+   */
+  const budgetOutflow = useMemo(
+    () => projectedBudgets.reduce(
+      (s, b) => s + Math.max(0, b.planned, b.amount - b.spent), 0),
+    [projectedBudgets])
+
+  /**
+   * Planned spending with no budget behind it. This one really is on top:
+   * nothing in `budgetOutflow` has accounted for it, and it still leaves the
+   * account. It is the same list the page already warns about below.
+   */
+  const unbudgetedSpend = useMemo(
+    () => unbudgeted.reduce((s, r) => s + (r.amount != null ? Number(r.amount) || 0 : cost(r)), 0),
+    [unbudgeted])   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const outlook = useMemo(() => yearOutlook({
+    opening: (opening || []).reduce((s, b) => s + (Number(b.balance) || 0), 0),
+    balanceNow: balances.reduce((s, b) => s + (Number(b.balance) || 0), 0),
+    // Worked out per budget rather than from the totals, so a ticked purchase
+    // is not charged twice — see budgetOutflow.
+    committed: budgetOutflow,
+    plannedIncome,
+    // Only the part no budget covers; the rest is already inside committed.
+    plannedSpend: unbudgetedSpend,
+    // Real money already on its way — a post-dated cheque — on top of whatever
+    // the simulation itself invents. Outside the balance by design, but inside
+    // the year-end projection, because by then it has cleared.
+    expectedIncome: balances.reduce((s, b) => s + (Number(b.expected) || 0), 0),
+  }), [opening, balances, budgetOutflow, unbudgetedSpend, plannedIncome])
+
 
   const addExtra = () => setExtras([...extras, {
     id: `x${Date.now()}`, label: '', amount: '', category_id: '', team_scope: 'both', account_id: fundFrom,

@@ -26,8 +26,18 @@ export const signedColor = (n) => (((Number(n) || 0) + 0) < 0 ? 'var(--danger)' 
 // deliberate quantity of 0 ("on the list, not decided yet") — 0 is falsy, so
 // every one of them was silently costed as a single unit. Only a missing
 // quantity should default to 1; an explicit 0 means 0.
-export const qtyOf = (r) => (r?.quantity == null ? 1 : Number(r.quantity) || 0)
-export const lineTotal = (r) => (Number(r?.est_price) || 0) * qtyOf(r)
+/**
+ * Re-exported, not reimplemented.
+ *
+ * These two lived here as a second copy of the same arithmetic that
+ * domain/money.js already had, character for character. Nothing was wrong
+ * with either — until a shipping cost had to be added to "what a shopping
+ * line is worth", at which point one copy would have learned about it and the
+ * other would have gone on quietly returning the old number, in whichever
+ * pages happened to import the loser. The money audit exists because that
+ * already happened once with the balance arithmetic.
+ */
+export { quantityOf as qtyOf, lineTotalOf as lineTotal } from '../domain/money'
 
 export const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '')
 

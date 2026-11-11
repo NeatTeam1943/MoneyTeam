@@ -16,7 +16,20 @@ export const toNumber = (v) => Number(v) || 0
  *  lib/format.js for the bug this prevents. */
 export const quantityOf = (row) => (row?.quantity == null ? 1 : Number(row.quantity) || 0)
 
-export const lineTotalOf = (row) => toNumber(row?.est_price) * quantityOf(row)
+/**
+ * What a shopping line is worth: the item, times how many, plus delivery.
+ *
+ * Delivery is charged ONCE and not per unit — ordering four of something does
+ * not mean paying postage four times, and a team that buys in bulk precisely
+ * to save on it would see the opposite of the truth. It is optional: a row
+ * with no shipping behaves exactly as it did before this existed.
+ *
+ * This is the only place the sum is written. A second copy of it lived in
+ * lib/format.js until shipping had to be added here, which is the moment a
+ * duplicate stops being harmless.
+ */
+export const lineTotalOf = (row) =>
+  toNumber(row?.est_price) * quantityOf(row) + toNumber(row?.shipping_cost)
 
 /** What a transaction LINE is worth.
  *

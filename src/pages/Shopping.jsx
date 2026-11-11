@@ -10,6 +10,7 @@ import { useToast } from '../lib/toast'
 import { useLookups } from '../lib/useLookups'
 import { money, lineTotal, qtyOf } from '../lib/format'
 import { exportShopping } from '../lib/export'
+import Modal from '../components/Modal'
 import ShoppingForm from '../components/ShoppingForm'
 import TransactionForm from '../components/TransactionForm'
 import { useTeamScope } from '../context/TeamScopeContext'
@@ -95,14 +96,100 @@ export default function Shopping() {
   const [fCategory, setFCategory] = useState([])
   const [fScopes, setFScopes] = useState([])
   const [fHasPrice, setFHasPrice] = useState('')
+  const [savedFilters, setSavedFilters] = useState([])
+  const [namingFilter, setNamingFilter] = useState(false)
+  const [filterName, setFilterName] = useState('')
+  // Remembered per browser, not per account: it is a view preference, it has
+  // no business in anyone else's session, and a round trip to decide whether
+  // to draw a chart would be slower than drawing it.
+  const [showCharts, setShowCharts] = useState(() => {
+    try { return localStorage.getItem('mt.shopping.charts') === '1' } catch { return false }
+  })
+  useEffect(() => {
+    try { localStorage.setItem('mt.shopping.charts', showCharts ? '1' : '0') } catch { /* private mode */ }
+  }, [showCharts])
 
   const rankOf = useMemo(() => Object.fromEntries(lk.levels.map((l) => [l.id, l.rank])), [lk.levels])
+
+  /**
+   * Saved filters: the same handful of views the list is worked through every
+   * week — what is waiting on a mentor, what FRC still needs, what has no
+   * price yet — each of which meant setting three dropdowns from scratch.
+   *
+   * The search box is deliberately NOT part of one. A search term is what you
+   * are looking for right now; a saved filter is how you look. Restoring
+   * someone else's half-typed search would be baffling.
+   */
+  const currentFilter = () => ({
+    statuses: fStatuses, priority: fPriority, category: fCategory,
+    hasPrice: fHasPrice, sort,
+  })
+
+  const applyFilter = (payload) => {
+    const p = payload && typeof payload === 'object' ? payload : {}
+    // Every field falls back to its empty value, so a filter saved before a
+    // new dropdown existed clears that dropdown rather than leaving whatever
+    // happened to be set — otherwise applying a filter would give different
+    // results depending on what was on screen first.
+    setFStatuses(Array.isArray(p.statuses) ? p.statuses : [])
+    setFPriority(Array.isArray(p.priority) ? p.priority : [])
+    setFCategory(Array.isArray(p.category) ? p.category : [])
+    setFHasPrice(typeof p.hasPrice === 'string' ? p.hasPrice : '')
+    if (p.sort && typeof p.sort === 'object') setSort(p.sort)
+  }
+
+  // A dialog rather than prompt(): the rest of the app asks for things in a
+  // Modal, and prompt() on a phone is a system box some browsers suppress
+  // outright — a save that silently does nothing is worse than no button.
+  async function saveCurrentFilter(name) {
+    const clean = (name || '').trim()
+    if (!clean) return
+    const { error } = await supabase.from('shopping_filters')
+      .insert({ name: clean, payload: currentFilter(), created_by: session?.user?.id || null })
+    if (error) { toast.error(error.message); return }
+    setNamingFilter(false)
+    setFilterName('')
+    toast.success(t('saved'))
+    load()
+  }
+
+
+  /**
+   * The template's name and every answer stored on the item, as detail rows.
+   *
+   * Values can be a string, a number, or an array when the field was a
+   * multi-select — the same shapes the form writes — so they are flattened
+   * the same way the form composes them.
+   */
+  const specRows = (item) => {
+    const name = lk.templates?.find((tp) => tp.id === item.template_id)?.name
+    const spec = item.spec && typeof item.spec === 'object' ? item.spec : null
+    const entries = spec
+      ? Object.entries(spec).filter(([, v]) => !(v == null || v === '' || (Array.isArray(v) && !v.length)))
+      : []
+    const rows = []
+    if (name) rows.push({ label: t('template'), value: name })
+    for (const [label, v] of entries) {
+      rows.push({ label, value: Array.isArray(v) ? v.join(', ') : String(v) })
+    }
+    // An item filled in before answers were stored structurally has only the
+    // composed line. Better the sentence than nothing at all.
+    if (!entries.length && item.description) {
+      rows.push({ label: t('details'), value: item.description, style: { whiteSpace: 'pre-wrap' } })
+    }
+    return rows
+  }
+
 
   async function load() {
     if (!activeId) { setLoading(false); return }
     if (rows.length === 0) setLoading(true)   // only spinner when nothing is showing yet
     try {
-      const [items, bg, tl, mb, nt] = await withTimeout(Promise.all([
+      // NAMES AND QUERIES MUST STAY IN STEP: these are read back by position,
+      // and a pair swapped here is silent — both sides are arrays of objects,
+      // so the wrong one simply yields undefined fields. That exact mistake
+      // cost the reports page its balance for a release.
+      const [items, bg, tl, mb, nt, sf] = await withTimeout(Promise.all([
         supabase.from('shopping_items').select('*').eq('season_id', activeId),
         supabase.from('budgets').select('*').eq('season_id', activeId),
         supabase.from('ledger_lines_full').select('amount,budget_id,team_scope,category_id,season_id,tx_team_scope').eq('season_id', activeId),
@@ -114,12 +201,17 @@ export default function Shopping() {
         // the whole history, and both read this.
         supabase.from('shopping_change_notes').select('*')
           .order('created_at', { ascending: false }),
+        // Saved filters, alphabetical — see the Settings panel for why there
+        // is no hand-set order.
+        supabase.from('shopping_filters').select('*').eq('is_active', true)
+          .order('name'),
       ]))
       if (!items.error) setRows(items.data || [])
       if (!nt.error) setNotes(nt.data || [])
       if (!bg.error) setBudgets(bg.data || [])
       if (!tl.error) setLines(tl.data || [])
       if (!mb.error) setMembers(mb.data || [])
+      if (!sf.error) setSavedFilters(sf.data || [])
     } catch (e) {
       if (e.message === 'timeout') toast.error(t('loadTimedOut'))
     } finally {
@@ -505,6 +597,18 @@ export default function Shopping() {
           <Stat k={t('itemsOpen')} v={String(openTotals.count)} c="var(--text-dim)" />
         </div>
       )}
+      {/* Shut by default. The charts are worth looking at occasionally and are
+          in the way the rest of the time: on a phone they pushed the actual
+          list most of a screen down, every single visit. Opening is one tap
+          and the choice is remembered, so anyone who does want them keeps
+          them. */}
+      <button className="disclosure" aria-expanded={showCharts}
+        onClick={() => setShowCharts(!showCharts)}>
+        <span className="disclosure-caret" aria-hidden="true">{showCharts ? '\u25BE' : '\u25B8'}</span>
+        {t('charts')}
+      </button>
+
+      {showCharts && (<>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
         <div className="tabs" style={{ marginBottom: 0 }}>
           <button className={'tab' + (categoryGrouping === 'direct' ? ' active' : '')} onClick={() => setCategoryGrouping('direct')}>{t('directOnly')}</button>
@@ -562,6 +666,7 @@ export default function Shopping() {
           </div>
         </div>
       </div>
+      </>)}
 
       <div className="toolbar" style={{ marginTop: 18 }}>
         {/* A dropdown like the others, not chips. Three filters that behave
@@ -591,6 +696,21 @@ export default function Shopping() {
           selected={fCategory}
           onChange={setFCategory}
         />
+        {/* Only once there is something to pick. An empty dropdown labelled
+            "saved filters" is a question with no answers. */}
+        {savedFilters.length > 0 && (
+          <select value="" onChange={(e) => {
+            const f = savedFilters.find((x) => x.id === e.target.value)
+            if (f) applyFilter(f.payload)
+          }}>
+            <option value="">{t('savedFilters')}</option>
+            {savedFilters.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+          </select>
+        )}
+        {isMentor && (
+          <button className="btn btn-sm"
+            onClick={() => { setFilterName(''); setNamingFilter(true) }}>{t('saveFilter')}</button>
+        )}
         <select value={fHasPrice} onChange={(e) => setFHasPrice(e.target.value)}>
           <option value="">{t('price')}: {t('all')}</option>
           <option value="yes">{t('withPrice')}</option>
@@ -817,6 +937,31 @@ export default function Shopping() {
           }}
         />
       )}
+      {namingFilter && (
+        <Modal
+          title={t('saveFilter')}
+          onClose={() => setNamingFilter(false)}
+          confirmClose={false}
+          footer={<>
+            <button className="btn btn-ghost" onClick={() => setNamingFilter(false)}>{t('cancel')}</button>
+            <button className="btn btn-primary" disabled={!filterName.trim()}
+              onClick={() => saveCurrentFilter(filterName)}>{t('save')}</button>
+          </>}
+        >
+          <div className="field">
+            <label>{t('filterName')}</label>
+            <input value={filterName} autoFocus placeholder={t('filterNameHint')}
+              onChange={(e) => setFilterName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && filterName.trim()) saveCurrentFilter(filterName) }} />
+          </div>
+          {/* What is about to be saved, so nobody has to remember what the
+              dropdowns behind the dialog were set to. */}
+          <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 4 }}>
+            {t('filterSavesHint')}
+          </div>
+        </Modal>
+      )}
+
       {detail && (
         <DetailPanel
           title={detail.name}
@@ -834,6 +979,8 @@ export default function Shopping() {
             { label: t('vendor'), value: detail.vendor },
             { label: t('unitPrice'), value: detail.est_price != null ? money(detail.est_price) : null, mono: true },
             { label: t('unitCount'), value: qtyOf(detail), mono: true },
+            { label: t('shippingCost'),
+              value: detail.shipping_cost != null ? money(detail.shipping_cost) : null, mono: true },
             { label: t('total'), value: money(lineTotal(detail)), mono: true },
             { label: t('priority'), value: detail.priorityName },
             { label: t('status'), value: t(detail.status) },
@@ -849,6 +996,21 @@ export default function Shopping() {
                 )
               })(),
             },
+            /**
+             * What was filled into the ready-made form.
+             *
+             * These answers were only ever visible by opening the item for
+             * EDITING — so the one view meant for reading an item showed
+             * everything except the part someone had actually been asked to
+             * write. On a request raised from a template that is most of the
+             * request.
+             *
+             * Read back from the item's own `spec` rather than from the
+             * template as it stands today: a template whose fields were
+             * changed or removed afterwards must not erase what was answered
+             * at the time.
+             */
+            ...specRows(detail),
             { label: t('notes'), value: detail.notes, style: { whiteSpace: 'pre-wrap' } },
           ]}
           footer={(() => { const history = notes.filter((n) => n.item_id === detail.id); return history.length > 0 && (

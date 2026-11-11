@@ -30,6 +30,7 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
     status: editing?.status || SHOPPING_STATUS.WAITING_FINANCE,
     notes: editing?.notes || '',
     template_id: editing?.template_id || '',
+    shipping_cost: editing?.shipping_cost ?? '',
     team_scope: editing?.team_scope || 'both',
   }))
   const [spec, setSpec] = useState(() => editing?.spec || {})
@@ -121,6 +122,10 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
       priority_level_id: f.priority_level_id || null,
       notes: f.notes || null,
       template_id: f.template_id || null,
+      // Blank means none, not zero — the column is nullable so a row that was
+      // never asked the question stays distinguishable from one answered '0'.
+      shipping_cost: f.shipping_cost === '' || f.shipping_cost == null
+        ? null : Number(f.shipping_cost),
       team_scope: f.team_scope || 'both',
       spec: template ? spec : null,
       description: template ? composed : (f.notes || null),
@@ -276,9 +281,18 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
           <label>{t('unitCount')}</label>
           <input type="number" min="0" value={f.quantity} onChange={set('quantity')} />
         </div>
+        {/* Optional, and separate from the unit price on purpose: a supplier
+            quotes the part and the postage as two numbers, and folding them
+            together left a price on the row that matched nothing on the
+            supplier's page. Charged once, not per unit — see lineTotalOf. */}
+        <div className="field">
+          <label>{t('shippingCost')} (₪)</label>
+          <input type="number" min="0" step="0.01" placeholder={t('optional')}
+            value={f.shipping_cost} onChange={set('shipping_cost')} />
+        </div>
         {/* The running total, because "20" against "100" is only obviously wrong
             once you see it resolve to ₪2,000. Labels alone did not stop it. */}
-        {Number(f.est_price) > 0 && (
+        {(Number(f.est_price) > 0 || Number(f.shipping_cost) > 0) && (
           <div className="field" style={{ alignSelf: 'end' }}>
             <label>&nbsp;</label>
             <div className="mono" style={{ padding: '9px 0', color: 'var(--text-dim)' }}>

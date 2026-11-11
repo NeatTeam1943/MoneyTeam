@@ -20,7 +20,7 @@ export default function Settings() {
   const { reload: reloadLookups } = useLookups()
   const [tab, setTab] = useState('seasons')
 
-  const tabs = ['seasons', 'accounts', 'sources', 'categories', 'vendors', 'paymentMethods', 'templates', 'priorityLevels', 'members', 'alerts']
+  const tabs = ['seasons', 'accounts', 'sources', 'categories', 'vendors', 'paymentMethods', 'templates', 'priorityLevels', 'shoppingFilters', 'members', 'alerts']
 
   const configs = {
     seasons: {
@@ -105,6 +105,24 @@ export default function Settings() {
       // The `rank` column still exists in the table and is simply unused.
       table: 'payment_methods', orderBy: 'name', canWrite: isMentor, onChanged: reloadLookups,
       hint: t('paymentMethodsHint'),
+      fields: [
+        { key: 'name', label: t('name'), type: 'text', required: true },
+        { key: 'is_active', label: t('active'), type: 'checkbox', default: true },
+      ],
+    },
+    shoppingFilters: {
+      // Alphabetical, with no display-order field — the same call made for
+      // payment methods: a handful of named things do not need arranging by
+      // hand, and a number whose only job is to decide which comes first is a
+      // question to answer for no gain. The `rank` column exists and is unused.
+      //
+      // `payload` is deliberately NOT a field here. It is written from the
+      // shopping list, where the filters can actually be set and seen, and
+      // hand-editing a JSON document in a settings form is a way to produce a
+      // filter that silently matches nothing. SimpleCrud sends only the
+      // fields it is given, so the payload survives a rename untouched.
+      table: 'shopping_filters', orderBy: 'name', canWrite: isMentor,
+      onChanged: reloadLookups, hint: t('shoppingFiltersHint'),
       fields: [
         { key: 'name', label: t('name'), type: 'text', required: true },
         { key: 'is_active', label: t('active'), type: 'checkbox', default: true },

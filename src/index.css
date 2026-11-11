@@ -279,8 +279,39 @@ table.data tr:hover td { background: var(--panel-2); }
    are. Muted rather than faded: `opacity` would dim the figures too, and an
    amount you have to squint at is worse than one that is simply a quieter
    colour. The italic date carries it at a glance down the column. */
-table.data tr.row-future td { color: var(--text-dim); }
+/* A heading you can fold away. Looks like a title rather than a button,
+   because that is what it is doing — the caret is the only affordance it
+   needs, and a full button here would read as an action. */
+.disclosure {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; margin: 0 0 10px; padding: 8px 2px;
+  background: none; border: 0; cursor: pointer;
+  font: inherit; font-size: 13px; font-weight: 700;
+  color: var(--text-dim); text-align: start;
+}
+.disclosure:hover { color: var(--text); }
+.disclosure-caret { font-size: 10px; line-height: 1; }
+
+/* A transaction dated ahead. The first version only dimmed the text, which
+   read as a rendering accident rather than a statement — at a glance the row
+   looked the same as the others. The whole row is now tinted and its text
+   pushed further down, so "this has not happened yet" is visible without
+   reading a single date. Still a tint and not `opacity`, because the figures
+   have to stay legible: a number you squint at is worse than a quiet one. */
+table.data tr.row-future td {
+  /* --text-dim, not --text-faint. Faint measured 3.38:1 against the light
+     theme's page — below readable, on the column that holds the money. The
+     row's tint is what says "not yet", so the text does not have to go pale
+     as well; pushing both just made the figures hard to read. */
+  color: var(--text-dim);
+  /* A neutral grey rather than --panel-2: that is also the hover colour, so
+     tinting with it would have left a future row with no hover response at
+     all. Translucent grey reads the same way in both themes and leaves room
+     for a hover a shade stronger. */
+  background: rgba(128, 136, 160, 0.14);
+}
 table.data tr.row-future td.mono:first-of-type { font-style: italic; }
+table.data tr.row-future:hover td { background: rgba(128, 136, 160, 0.22); }
 .num { font-family: var(--font-mono); text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* A numeric column's HEADER has to sit over its numbers.

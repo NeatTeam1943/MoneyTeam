@@ -565,6 +565,10 @@ export default function Transactions() {
               <th>{t('teamScope')}</th>
               {th('amount', t('amount'))}
               <th>{t('account')}</th>
+              {/* Members only: the guest line query does not select
+                  payment_method, so for a guest this column could only ever
+                  be a row of dashes. */}
+              {!isParent && <th>{t('paymentMethod')}</th>}
               <th>{t('category')} / {t('source')}</th>
               <th>{t('description')}</th>
               {!isParent && <th>{t('payer')}</th>}
@@ -610,6 +614,11 @@ export default function Transactions() {
                   })()}
                 </td>
                 <td>{r.type === 'transfer' ? `${r.accountName} ← ${r.toAccountName}` : r.accountName || '—'}</td>
+                {!isParent && (
+                  <td style={{ color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>
+                    {paymentMethodsOf(r) || '—'}
+                  </td>
+                )}
                 <td>{r.type === 'expense' ? (r.budgetName || '—') : (r.categoryName || r.sourceName || '—')}</td>
                 <td className="desc-cell">
                   <button type="button" className="link-cell clamp-2"
@@ -717,7 +726,12 @@ export default function Transactions() {
              * holds several, every one of them is named rather than one being
              * picked and the rest hidden.
              */
-            { label: t('paymentMethod'), value: paymentMethodsOf(detail) },
+            /* Always shown, even when empty: DetailPanel drops a null value
+               entirely, so a transaction with no method recorded looked
+               identical to one where the field does not exist — which reads
+               as "the feature is missing" rather than "nothing was filled
+               in". An em dash says which. */
+            { label: t('paymentMethod'), value: paymentMethodsOf(detail) || '—' },
             !isParent && { label: t('payer'), value: detail.payer_display },
             { label: t('notes'), value: detail.notes, style: { whiteSpace: 'pre-wrap' } },
           ]}

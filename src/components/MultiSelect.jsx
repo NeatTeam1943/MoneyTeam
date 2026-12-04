@@ -24,9 +24,13 @@ import { useI18n } from '../lib/i18n'
  */
 export default function MultiSelect({
   label,
-  options,          // [{ value, label, count? }]
-  selected,         // array of values
-  onChange,
+  options = [],     // [{ value, label, count? }]
+  // Array of values. Defaulted because a caller that passes the wrong prop
+  // name used to take the whole page down with it — a filter that shows
+  // "all" is a bad filter, a white screen is no page. The mount test in
+  // scripts/smoke-pages.mjs is what actually catches the mistake.
+  selected = [],
+  onChange = () => {},
   allLabel,         // shown when nothing is selected
 }) {
   const { t } = useI18n()

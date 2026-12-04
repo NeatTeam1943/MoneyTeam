@@ -755,7 +755,7 @@ export default function Shopping() {
         <MultiSelect
           label={t('vendor')}
           options={lk.vendorsActive.map((v) => ({ value: v.name, label: v.name }))}
-          value={fVendor}
+          selected={fVendor}
           onChange={setFVendor}
         />
         <select value={fHasPrice} onChange={(e) => setFHasPrice(e.target.value)}>

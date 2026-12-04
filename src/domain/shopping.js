@@ -1,4 +1,4 @@
-import { BUYABLE_STATUSES } from './constants'
+import { DEFAULT_STATUS_RULES } from './constants'
 import { lineTotalOf } from './money'
 
 // Shopping-list filtering, searching and sorting, extracted from Shopping.jsx.
@@ -23,7 +23,8 @@ export function matchesSearch(row, needle) {
   return links.some((u) => String(u || '').toLowerCase().includes(q))
 }
 
-export const isBuyable = (row) => BUYABLE_STATUSES.includes(row.status)
+export const isBuyable = (row, buyable = DEFAULT_STATUS_RULES.buyable) =>
+  buyable.includes(row.status)
 
 /** Sort value for a column. Kept beside the sorter so adding a column means
  *  touching one place. */
@@ -82,7 +83,7 @@ export function sortRows(rows, sort, helpers) {
  * keeps this function free of tree knowledge.
  */
 export function filterRows(rows, f = {}) {
-  const { search, statuses, priority, categories, scopes, minPrice, maxPrice, hasPrice } = f
+  const { search, statuses, priority, categories, scopes, minPrice, maxPrice, hasPrice, vendors } = f
   const statusSet = statuses?.length ? new Set(statuses) : null
   const catSet = categories?.size ? categories : null
   // Accepts an array now that the filter is multi-select. Kept tolerant of a
@@ -91,6 +92,20 @@ export function filterRows(rows, f = {}) {
     ? (priority.length ? new Set(priority) : null)
     : (priority ? new Set([priority]) : null)
   const scopeSet = scopes?.length ? new Set(scopes) : null
+  /**
+   * Suppliers, matched by NAME rather than by id.
+   *
+   * `vendor` on an item is free text: the picker offers the maintained list
+   * but anything can be typed, which is deliberate — a one-off purchase from
+   * a shop nobody will use again should not require creating a supplier
+   * record first. The filter therefore offers the maintained list and matches
+   * the text, trimmed and case-folded so "AndyMark" and "andymark " are the
+   * same supplier. A row whose supplier was typed freehand is reachable
+   * through the search box.
+   */
+  const vendorSet = vendors?.length
+    ? new Set(vendors.map((v) => String(v).trim().toLowerCase()))
+    : null
   const min = minPrice === '' || minPrice == null ? null : Number(minPrice)
   const max = maxPrice === '' || maxPrice == null ? null : Number(maxPrice)
 
@@ -100,6 +115,7 @@ export function filterRows(rows, f = {}) {
     if (prioritySet && !prioritySet.has(r.priority_level_id)) return false
     if (catSet && !catSet.has(r.category_id)) return false
     if (scopeSet && !scopeSet.has(r.team_scope || 'both')) return false
+    if (vendorSet && !vendorSet.has(String(r.vendor || '').trim().toLowerCase())) return false
 
     // A row with no price is neither above nor below a threshold. Excluding it
     // from a "cheaper than X" search would hide the very rows that still need

@@ -20,7 +20,6 @@ import SimulationPrint from '../components/SimulationPrint'
 import YearOutlook from '../components/YearOutlook'
 import { yearOutlook } from '../domain/yearOutlook'
 
-import { OPEN_STATUSES } from '../domain/constants'
 
 // What-if planner. It answers the question a mentor actually asks in front of
 // a wish list: "if I approve this lot, what breaks?"
@@ -161,7 +160,7 @@ export default function Simulation() {
   // Only things still genuinely outstanding can be "planned" — anything already
   // ordered or received is real spend and is already in the balances.
   const open = useMemo(() => items.filter(
-    (r) => ts.matches(r.team_scope) && OPEN_STATUSES.includes(r.status)
+    (r) => ts.matches(r.team_scope) && lk.statusRules.open.includes(r.status)
   ), [items, ts])
 
   // A price typed here is a guess for the scenario only — it is never written
@@ -270,7 +269,13 @@ export default function Simulation() {
   const budgetForCategory = (categoryId) => (budgets.find((b) => b.category_id === categoryId) || {}).id || null
 
   const projectedBudgets = useMemo(() => projectBudgets({
-    budgets: budgets.filter((b) => ts.matches(b.team_scope)),
+    // The WHOLE list, deliberately. Filtering here used to hide the other
+    // program's budgets from resolution as well as from the screen, so their
+    // spending fell through onto the nearest shared pot — a shared budget
+    // reported FTC purchases as its own the moment an FRC filter was on.
+    // The program filter now only decides which rows are shown.
+    budgets,
+    isVisible: (b) => ts.matches(b.team_scope),
     lines,
     picked: selected,
     extras: scopedExtras,
@@ -337,7 +342,6 @@ export default function Simulation() {
     // the year-end projection, because by then it has cleared.
     expectedIncome: balances.reduce((s, b) => s + (Number(b.expected) || 0), 0),
   }), [opening, balances, budgetOutflow, unbudgetedSpend, plannedIncome])
-
 
   const addExtra = () => setExtras([...extras, {
     id: `x${Date.now()}`, label: '', amount: '', category_id: '', team_scope: 'both', account_id: fundFrom,

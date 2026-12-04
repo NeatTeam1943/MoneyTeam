@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react'
+import { statusRules } from '../domain/constants'
 import { supabase } from '../lib/supabase'
 import { useAuth } from './AuthContext'
 
@@ -53,12 +54,13 @@ function buildDescendants(cats) {
 // downstream useMemos (new identities each time) and made the UI feel laggy.
 export function LookupsProvider({ children }) {
   const { session, isParent } = useAuth()
-  const [data, setData] = useState({ accounts: [], categories: [], sources: [], levels: [], vendors: [], templates: [], paymentMethods: [] })
+  const [data, setData] = useState({ accounts: [], categories: [], sources: [], levels: [], vendors: [], templates: [], paymentMethods: [], statuses: [] })
   const [loading, setLoading] = useState(true)
   const loadedFor = useRef(null)
 
   const load = useCallback(async () => {
-    const [a, c, s, p, v, tmpl, pm] = await Promise.all([
+    // Names and queries in the same order — read back by position.
+    const [a, c, s, p, v, tmpl, pm, sd] = await Promise.all([
       supabase.from('accounts').select('*').order('name'),
       supabase.from('categories').select('*').order('name'),
       supabase.from('income_sources').select('*').order('name'),
@@ -66,6 +68,9 @@ export function LookupsProvider({ children }) {
       supabase.from('vendors').select('*').order('name'),
       supabase.from('shopping_templates').select('*').order('name'),
       supabase.from('payment_methods').select('*').order('name'),
+      // The shopping lifecycle itself: what each status is called, what it
+      // counts as, and who may set it. Migration 63.
+      supabase.from('shopping_statuses').select('*').order('rank').order('key'),
     ])
     // Keep previous values for any query that failed, so a transient error
     // never blanks the UI.
@@ -77,6 +82,7 @@ export function LookupsProvider({ children }) {
       vendors:    v.error    ? prev.vendors    : (v.data || []),
       templates:  tmpl.error ? prev.templates  : (tmpl.data || []),
       paymentMethods: pm.error ? prev.paymentMethods : (pm.data || []),
+      statuses: sd.error ? prev.statuses : (sd.data || []),
     }))
     setLoading(false)
   }, [])
@@ -91,10 +97,37 @@ export function LookupsProvider({ children }) {
   }, [session?.user?.id, isParent, load])
 
   const value = useMemo(() => {
-    const { accounts, categories, sources, levels, vendors, templates, paymentMethods } = data
+    const { accounts, categories, sources, levels, vendors, templates, paymentMethods, statuses } = data
+    const rules = statusRules(statuses)
     const descendants = buildDescendants(categories)
     return {
-      accounts, categories, sources, levels, vendors, templates, paymentMethods, loading, reload: load,
+      accounts, categories, sources, levels, vendors, templates, paymentMethods, statuses, loading, reload: load,
+      /**
+       * How one shopping status should be drawn: its wording, its colour, and
+       * whether a row in it is finished and greyed out.
+       *
+       * Always answers, even for a status with no row — a status the team has
+       * never customised, or the moment before this table has loaded — so no
+       * caller has to care whether the customisation exists. Only the look
+       * comes from here; which statuses exist and who may set them stays in
+       * the enum and in guard_shopping_status(), where it is enforced.
+       */
+      statusStyle: (status) => {
+        const row = statuses.find((d) => d.key === status)
+        return {
+          label: row?.label || null,       // null = fall back to the app's wording
+          color: row?.color || null,
+          muted: !!row?.is_muted,
+        }
+      },
+      /**
+       * The lifecycle's rules, as sets the app can ask.
+       *
+       * Derived from the table, falling back to the hard-coded answers while
+       * it loads — see DEFAULT_STATUS_RULES for why the fallback is today's
+       * correct answer rather than an empty set.
+       */
+      statusRules: rules,
       accountsActive: accounts.filter(isActive),
       sourcesActive: sources.filter(isActive),
       vendorsActive: vendors.filter(isActive),

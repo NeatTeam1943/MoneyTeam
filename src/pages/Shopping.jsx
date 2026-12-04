@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import Stat from '../components/Stat'
 import { resolveBudget } from '../domain/budgetResolver'
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts'
 import { supabase, withTimeout } from '../lib/supabase'
@@ -8,7 +9,7 @@ import { useSeason } from '../context/SeasonContext'
 import { useI18n } from '../lib/i18n'
 import { useToast } from '../lib/toast'
 import { useLookups } from '../lib/useLookups'
-import { money, lineTotal, qtyOf } from '../lib/format'
+import { money, lineTotal, qtyOf, readableOn } from '../lib/format'
 import { exportShopping } from '../lib/export'
 import Modal from '../components/Modal'
 import ShoppingForm from '../components/ShoppingForm'
@@ -20,7 +21,7 @@ import MultiSelect from '../components/MultiSelect'
 import DetailPanel from '../components/DetailPanel'
 import { filterRows, sortRows, currentNoteFor } from '../domain/shopping'
 import { splitByExclusivity } from '../lib/teamScope'
-import { BUYABLE_STATUSES, DEFAULT_SHOPPING_STATUSES, OPEN_STATUSES, SELECTABLE_STATUSES, SHOPPING_STATUS, allowedStatusesFor, statusChangeNeedsReason } from '../domain/constants'
+import { SHOPPING_STATUS, allowedStatusesFor, defaultShoppingStatuses, statusChangeNeedsReason } from '../domain/constants'
 import ReasonPrompt from '../components/ReasonPrompt'
 
 // Axis labels and grid lines follow the theme too: #4c5570 on a dark panel is
@@ -37,14 +38,6 @@ const tip = {
   color: 'var(--text)',
 }
 
-function Stat({ k, v, c }) {
-  return (
-    <div className="panel stat">
-      <div className="k">{k}</div>
-      <div className="v" style={{ color: c || 'var(--text)' }}>{v}</div>
-    </div>
-  )
-}
 
 export default function Shopping() {
   const { t } = useI18n()
@@ -56,6 +49,10 @@ export default function Shopping() {
   const { activeId, active } = useSeason()
   const toast = useToast()
   const lk = useLookups()
+  // The lifecycle as the team has defined it (migration 63). Falls back to the
+  // built-in answers until the table has loaded, so first paint is correct
+  // rather than empty.
+  const rules = lk.statusRules
   const ts = useTeamScope()
   const [rows, setRows] = useState([])
   const [budgets, setBudgets] = useState([])
@@ -91,11 +88,24 @@ export default function Shopping() {
   const [buyOpen, setBuyOpen] = useState(false)
   // Defaults to everything still in flight. A list you open to see what is
   // outstanding should not open full of items that already arrived.
-  const [fStatuses, setFStatuses] = useState(() => [...DEFAULT_SHOPPING_STATUSES])
+  /**
+   * What the list shows before anyone touches the filter: everything the team
+   * has not marked as finished. Seeded from the defaults because this runs
+   * before the statuses have loaded; once they arrive, a filter nobody has
+   * touched is re-seeded from the real list, so a status the team added shows
+   * up without them having to go and tick it.
+   */
+  const [fStatuses, setFStatuses] = useState(() => defaultShoppingStatuses())
+  const [statusFilterTouched, setStatusFilterTouched] = useState(false)
+  useEffect(() => {
+    if (statusFilterTouched || !lk.statuses.length) return
+    setFStatuses(defaultShoppingStatuses(rules))
+  }, [lk.statuses, rules, statusFilterTouched])
   const [fPriority, setFPriority] = useState([])
   const [fCategory, setFCategory] = useState([])
   const [fScopes, setFScopes] = useState([])
   const [fHasPrice, setFHasPrice] = useState('')
+  const [fVendor, setFVendor] = useState([])
   const [savedFilters, setSavedFilters] = useState([])
   const [namingFilter, setNamingFilter] = useState(false)
   const [filterName, setFilterName] = useState('')
@@ -109,6 +119,22 @@ export default function Shopping() {
     try { localStorage.setItem('mt.shopping.charts', showCharts ? '1' : '0') } catch { /* private mode */ }
   }, [showCharts])
 
+  /**
+   * A status's wording and its chip colour, as the team set them.
+   *
+   * Falls back to the app's own translation when nothing was customised, so
+   * both languages keep working and a fresh database looks exactly as it did
+   * before any of this was editable.
+   */
+  const statusLabel = (status) => lk.statusStyle(status).label || t(status)
+  const statusChip = (status) => {
+    const c = lk.statusStyle(status).color
+    // A colour set by hand needs a readable foreground, and the team picks
+    // only one of the two. White on a light pick would be unreadable, so the
+    // text colour is chosen from the background's own brightness.
+    return c ? { background: c, borderColor: c, color: readableOn(c) } : undefined
+  }
+
   const rankOf = useMemo(() => Object.fromEntries(lk.levels.map((l) => [l.id, l.rank])), [lk.levels])
 
   /**
@@ -116,13 +142,16 @@ export default function Shopping() {
    * week — what is waiting on a mentor, what FRC still needs, what has no
    * price yet — each of which meant setting three dropdowns from scratch.
    *
-   * The search box is deliberately NOT part of one. A search term is what you
-   * are looking for right now; a saved filter is how you look. Restoring
-   * someone else's half-typed search would be baffling.
+   * The search text IS part of one. It was left out at first, on the argument
+   * that a search term is what you want right now while a filter is how you
+   * look — which turned out to be wrong in use: "everything from this one
+   * supplier" and "all the bolts" are exactly the views worth keeping, and
+   * both live in the search box. A saved filter that quietly dropped half of
+   * what was on screen was the result.
    */
   const currentFilter = () => ({
     statuses: fStatuses, priority: fPriority, category: fCategory,
-    hasPrice: fHasPrice, sort,
+    hasPrice: fHasPrice, vendor: fVendor, q, sort,
   })
 
   const applyFilter = (payload) => {
@@ -135,6 +164,11 @@ export default function Shopping() {
     setFPriority(Array.isArray(p.priority) ? p.priority : [])
     setFCategory(Array.isArray(p.category) ? p.category : [])
     setFHasPrice(typeof p.hasPrice === 'string' ? p.hasPrice : '')
+    setFVendor(Array.isArray(p.vendor) ? p.vendor : [])
+    // Cleared when the saved filter has none, like every other field — a
+    // filter saved before the search text was part of one must not leave a
+    // stray term behind and quietly show fewer rows than it should.
+    setQ(typeof p.q === 'string' ? p.q : '')
     if (p.sort && typeof p.sort === 'object') setSort(p.sort)
   }
 
@@ -283,16 +317,17 @@ export default function Shopping() {
           : null,
         scopes: fScopes,
         hasPrice: fHasPrice,
+        vendors: fVendor,
       }),
       sort,
       { rankOf, statusLabel: t }),
-    [enriched, fStatuses, fPriority, fCategory, fScopes, fHasPrice, q, rankOf, sort, t, lk])
+    [enriched, fStatuses, fPriority, fCategory, fScopes, fHasPrice, fVendor, q, rankOf, sort, t, lk])
 
   // "requested" = still wanted (not received / cancelled)
   // OPEN, not BUYABLE: this feeds the "still outstanding by category" chart,
   // which sits under the outstanding total — and two figures that disagree on
   // the same screen are worse than either being wrong on its own.
-  const open = useMemo(() => enriched.filter((r) => OPEN_STATUSES.includes(r.status)), [enriched])
+  const open = useMemo(() => enriched.filter((r) => rules.open.includes(r.status)), [enriched, rules])
 
   // Same direct/parent toggle as the Dashboard's "by category" chart —
   // 'direct' never rolls a child (e.g. אוכל) into its parent (תחרויות);
@@ -321,7 +356,7 @@ export default function Shopping() {
     return Object.entries(m).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value)
   }, [enriched, categoryGrouping, topAncestorName])
 
-  // STILL OUTSTANDING: only items not yet paid for — see BUYABLE_STATUSES
+  // STILL OUTSTANDING: only items not yet paid for — the team's `is_buyable`
   const byCategoryOpen = useMemo(() => {
     const m = {}
     for (const r of open) { const k = groupKey(r.category_id, r.categoryName); m[k] = (m[k] || 0) + lineTotal(r) }
@@ -430,7 +465,7 @@ export default function Shopping() {
     return change({
       field: 'status', ids: [id], from: row?.status, to: status,
       what: `${row?.name || ''} · ${t(row?.status || '')} ← ${t(status)}`,
-      needsReason: statusChangeNeedsReason(row?.status, status),
+      needsReason: statusChangeNeedsReason(row?.status, status, rules),
     })
   }
 
@@ -476,7 +511,7 @@ export default function Shopping() {
     // A reason is needed if the move is backwards for ANY of the selected
     // rows. They can be in different statuses, and asking once for the whole
     // batch is the point of a bulk action.
-    const needsReason = bulkSettable.some((r) => statusChangeNeedsReason(r.status, status))
+    const needsReason = bulkSettable.some((r) => statusChangeNeedsReason(r.status, status, rules))
     if (!needsReason && !confirm(t('confirmBulkStatus').replace('{n}', ids.length).replace('{s}', t(status)))) return
     await change({
       field: 'status', ids, from: null, to: status,
@@ -523,7 +558,7 @@ export default function Shopping() {
 
   const selectedItems = useMemo(() => filtered.filter((r) => selected.has(r.id)), [filtered, selected])
   const buyableItems = useMemo(
-    () => selectedItems.filter((r) => BUYABLE_STATUSES.includes(r.status)),
+    () => selectedItems.filter((r) => rules.buyable.includes(r.status)),
     [selectedItems])
 
   // Which of the selected rows this person may actually move, and the statuses
@@ -532,12 +567,12 @@ export default function Shopping() {
   // selection would otherwise make a finance lead's bulk change fail entirely
   // rather than skip that row.
   const bulkSettable = useMemo(
-    () => selectedItems.filter((r) => allowedStatusesFor({ isMentor, isFinanceLead }, r.status).length),
+    () => selectedItems.filter((r) => allowedStatusesFor({ isMentor, isFinanceLead }, r.status, rules).length),
     [selectedItems, isMentor, isFinanceLead])
   const bulkTargets = useMemo(() => {
     if (!bulkSettable.length) return []
     return bulkSettable
-      .map((r) => allowedStatusesFor({ isMentor, isFinanceLead }, r.status))
+      .map((r) => allowedStatusesFor({ isMentor, isFinanceLead }, r.status, rules))
       .reduce((acc, list) => acc.filter((s) => list.includes(s)))
   }, [bulkSettable, isMentor, isFinanceLead])
   const allFilteredSelected = filtered.length > 0 && filtered.every((r) => selected.has(r.id))
@@ -572,7 +607,7 @@ export default function Shopping() {
 
   // Outstanding requests on screen: the total, the split, and how many items.
   const openTotals = useMemo(() => {
-    const open = enriched.filter((r) => OPEN_STATUSES.includes(r.status) && ts.matches(r.team_scope))
+    const open = enriched.filter((r) => rules.open.includes(r.status) && ts.matches(r.team_scope))
     return {
       total: open.reduce((s, r) => s + lineTotal(r), 0),
       count: open.length,
@@ -602,11 +637,13 @@ export default function Shopping() {
           list most of a screen down, every single visit. Opening is one tap
           and the choice is remembered, so anyone who does want them keeps
           them. */}
+      <div className="disclosure-row">
       <button className="disclosure" aria-expanded={showCharts}
         onClick={() => setShowCharts(!showCharts)}>
         <span className="disclosure-caret" aria-hidden="true">{showCharts ? '\u25BE' : '\u25B8'}</span>
         {t('charts')}
       </button>
+      </div>
 
       {showCharts && (<>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
@@ -676,13 +713,13 @@ export default function Shopping() {
             tells you whether a status is worth ticking before you tick it. */}
         <MultiSelect
           label={t('status')}
-          options={SELECTABLE_STATUSES.map((st) => ({
+          options={rules.selectable.map((st) => ({
             value: st,
-            label: t(st),
+            label: statusLabel(st),
             count: enriched.filter((r) => r.status === st).length,
           }))}
           selected={fStatuses}
-          onChange={setFStatuses}
+          onChange={(v) => { setStatusFilterTouched(true); setFStatuses(v) }}
         />
         <MultiSelect
           label={t('priority')}
@@ -707,10 +744,20 @@ export default function Shopping() {
             {savedFilters.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
           </select>
         )}
-        {isMentor && (
+        {/* Same people who curate them in Settings — see migration 60. */}
+        {(isMentor || isFinanceLead) && (
           <button className="btn btn-sm"
             onClick={() => { setFilterName(''); setNamingFilter(true) }}>{t('saveFilter')}</button>
         )}
+        {/* Only the maintained suppliers, as asked. A freehand name is
+            reachable through the search box; listing every one ever typed
+            would make this dropdown longer than the list it filters. */}
+        <MultiSelect
+          label={t('vendor')}
+          options={lk.vendorsActive.map((v) => ({ value: v.name, label: v.name }))}
+          value={fVendor}
+          onChange={setFVendor}
+        />
         <select value={fHasPrice} onChange={(e) => setFHasPrice(e.target.value)}>
           <option value="">{t('price')}: {t('all')}</option>
           <option value="yes">{t('withPrice')}</option>
@@ -790,8 +837,16 @@ export default function Shopping() {
             <tbody>
               {filtered.map((r) => {
                 const lvl = lk.levels.find((l) => l.id === r.priority_level_id)
-                const done = r.status === SHOPPING_STATUS.RECEIVED || r.status === SHOPPING_STATUS.CANCELLED
-                const canBuy = canTransact && BUYABLE_STATUSES.includes(r.status)
+                /**
+                 * Finished, and therefore greyed out.
+                 *
+                 * Which statuses count is now the team's to decide (migration
+                 * 63) rather than two names written into this line. Seeded to
+                 * received and cancelled, so nothing moved when it became
+                 * editable.
+                 */
+                const done = lk.statusStyle(r.status).muted
+                const canBuy = canTransact && rules.buyable.includes(r.status)
                 return (
                   <tr key={r.id} style={done ? { opacity: 0.5, background: 'var(--panel-2)' } : undefined}>
                     {canSelect && <td><input type="checkbox" checked={selected.has(r.id)} onChange={() => toggleSel(r.id)} style={{ width: 'auto' }} title={canBuy ? '' : t('notBuyable')} /></td>}
@@ -850,8 +905,8 @@ export default function Shopping() {
                         // mentor has approved it — the trigger refuses either
                         // way, and an option the database rejects is worse than
                         // no option.
-                        const targets = allowedStatusesFor({ isMentor, isFinanceLead }, r.status)
-                        if (!targets.length) return <span className="badge">{t(r.status)}</span>
+                        const targets = allowedStatusesFor({ isMentor, isFinanceLead }, r.status, rules)
+                        if (!targets.length) return <span className="badge" style={statusChip(r.status)}>{statusLabel(r.status)}</span>
                         return (
                           <select value={r.status} onChange={(e) => changeStatus(r.id, e.target.value)} style={{ width: 'auto', padding: '4px 8px', fontSize: 13 }}>
                             {/* The current value has to be listed even when it is
@@ -981,6 +1036,9 @@ export default function Shopping() {
             { label: t('unitCount'), value: qtyOf(detail), mono: true },
             { label: t('shippingCost'),
               value: detail.shipping_cost != null ? money(detail.shipping_cost) : null, mono: true },
+            { label: t('priceUsd'),
+              value: detail.price_usd != null ? `$${Number(detail.price_usd).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : null,
+              mono: true },
             { label: t('total'), value: money(lineTotal(detail)), mono: true },
             { label: t('priority'), value: detail.priorityName },
             { label: t('status'), value: t(detail.status) },

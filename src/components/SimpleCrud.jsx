@@ -13,7 +13,15 @@ import Modal from './Modal'
 // tree: true => rows have a parent_id and are listed as a hierarchy instead of
 //   a flat alphabetical list, which for categories is the difference between
 //   "אלקטרוניקה" appearing at random and appearing under "רובוט" where it lives.
-export default function SimpleCrud({ table, fields, orderBy, manualId, canWrite, hint, onChanged, tree }) {
+export default function SimpleCrud({
+  table, fields, orderBy, manualId, canWrite, hint, onChanged, tree,
+  // Some tables are a fixed set of rows whose CONTENT is editable: the
+  // shopping statuses, where the rows mirror a database enum that the
+  // permission rules are keyed on. Offering "add" there would promise a row
+  // the insert can only reject, and "delete" would quietly remove the styling
+  // for a status that still exists and is still in use.
+  noAdd = false, noDelete = false,
+}) {
   const { t } = useI18n()
   const { session } = useAuth()
   const uid = session?.user?.id
@@ -135,7 +143,9 @@ export default function SimpleCrud({ table, fields, orderBy, manualId, canWrite,
             </>
           )}
           <div className="spacer" />
-          <button className="btn btn-primary" onClick={() => { setEditing(null); setOpen(true) }}>+ {t('add')}</button>
+          {!noAdd && (
+            <button className="btn btn-primary" onClick={() => { setEditing(null); setOpen(true) }}>+ {t('add')}</button>
+          )}
         </div>
       )}
       <div className="panel table-wrap">
@@ -165,7 +175,9 @@ export default function SimpleCrud({ table, fields, orderBy, manualId, canWrite,
                 {canWrite && (
                   <td>
                     <button className="btn btn-ghost btn-sm" onClick={() => { setEditing(r); setOpen(true) }}>{t('edit')}</button>
-                    <button className="btn btn-ghost btn-sm btn-danger" onClick={() => del(r)}>{t('delete')}</button>
+                    {!noDelete && (
+                      <button className="btn btn-ghost btn-sm btn-danger" onClick={() => del(r)}>{t('delete')}</button>
+                    )}
                   </td>
                 )}
               </tr>
@@ -291,7 +303,14 @@ function CrudForm({ table, fields, editing, manualId, dynOpts = {}, onClose, onS
           ) : fld.type === 'color' ? (
             <input type="color" value={f[fld.key] || '#8a8aa0'} onChange={(e) => set(fld.key, e.target.value)} style={{ height: 40 }} />
           ) : (
-            <input type={fld.type === 'number' ? 'number' : fld.type === 'date' ? 'date' : 'text'} step={fld.type === 'number' ? 'any' : undefined}
+            <input
+              /* readOnlyOnEdit: settable when the row is created and fixed
+                 afterwards. A shopping status's key is the value every item
+                 carries, so changing it later would mean rewriting history;
+                 the team renames it for display with the label instead. */
+              readOnly={!!fld.readOnly || (!!fld.readOnlyOnEdit && !!editing)}
+              disabled={!!fld.readOnly || (!!fld.readOnlyOnEdit && !!editing)}
+              type={fld.type === 'number' ? 'number' : fld.type === 'date' ? 'date' : 'text'} step={fld.type === 'number' ? 'any' : undefined}
               value={f[fld.key] ?? ''} onChange={(e) => set(fld.key, e.target.value)} />
           )}
         </div>

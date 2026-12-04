@@ -1,4 +1,4 @@
-import { SCOPE, OPEN_STATUSES, GROUPING } from './constants'
+import { SCOPE, GROUPING, DEFAULT_STATUS_RULES } from './constants'
 import { toNumber, lineTotalOf, roundMoney } from './money'
 import { buildOwnership, ownedBudgetIds, directBudgetIds } from './budgetOwnership'
 import { resolveBudget } from './budgetResolver'
@@ -49,9 +49,13 @@ export function spentInScopeOn(budget, expenses, inScope, budgetCategory, matche
  *  its own program, and a shared item to the shared pot. Passing no
  *  `matchesPot` keeps the old category-only behaviour for callers that have
  *  only one pot per category. */
-export function requestedOn(shopping, inScope, matchesPot) {
+export function requestedOn(shopping, inScope, matchesPot, openStatuses = DEFAULT_STATUS_RULES.open) {
   return shopping.reduce((s, r) => {
-    if (!OPEN_STATUSES.includes(r.status)) return s
+    // Which statuses still count as "wanted" is the team's own setting now
+    // (migration 63), so it is passed in. The default is what it meant before
+    // the list became editable, for a caller that has not been updated and
+    // for the moment before the table has loaded.
+    if (!openStatuses.includes(r.status)) return s
     if (!inScope(r.category_id)) return s
     if (matchesPot && !matchesPot(r)) return s
     return s + lineTotalOf(r)
@@ -150,6 +154,9 @@ export function buildBudgetRows(grouping, deps) {
   const {
     budgets, expenses, shopping, budgetCategory,
     descendantsOf, labelFor, matchesTeam, allTicked, parentOf,
+    // Which statuses still count as wanted — the team's setting (migration
+    // 63). Defaulted so an un-updated caller behaves as before.
+    openStatuses = DEFAULT_STATUS_RULES.open,
     // Every budget in the season, filtered or not. The program checklist
     // decides what is DISPLAYED; it must not change how full a pot is. Building
     // ownership from the visible subset alone detached the FRC children from
@@ -232,7 +239,8 @@ export function buildBudgetRows(grouping, deps) {
       requested: roundMoney(requestedOn(shopping, inScope,
         potsOnCategory[b.category_id] > 1
           ? (r) => (r.team_scope || 'both') === b.team_scope
-          : null)),
+          : null,
+        openStatuses)),
       remaining: roundMoney(amount - spent),
       pct: amount > 0 ? Math.min(PCT_CEILING, roundMoney((spent / amount) * 100)) : 0,
       childOver: childrenOverspend(b, ownershipSource, descendants, ownership),

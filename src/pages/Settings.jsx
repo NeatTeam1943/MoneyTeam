@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { supabase } from '../lib/supabase'
+import { useToast } from '../lib/toast'
 import { useAuth } from '../context/AuthContext'
 import { useSeason } from '../context/SeasonContext'
 import { useI18n } from '../lib/i18n'
@@ -10,7 +12,51 @@ import PendingUsers from '../components/PendingUsers'
 
 export default function Settings() {
   const { t } = useI18n()
-  const { isMentor, canPropose } = useAuth()
+  const { isMentor, isFinanceLead, canPropose } = useAuth()
+  const toast = useToast()
+  /**
+   * The reference lists a finance lead curates.
+   *
+   * Sponsors, suppliers and saved views: lists their job runs on, where
+   * getting one wrong is a typo rather than a loss. Seasons, accounts,
+   * categories, priority levels and members stay mentor-only — those decide
+   * how money is classified and who can act at all. Migration 60 carries the
+   * same split in the database, which is where it is actually enforced; this
+   * only decides whether the buttons are drawn.
+   *
+   * Templates are not in this list because they are open to every student
+   * already, which is wider still.
+   */
+  const canCurate = isMentor || isFinanceLead
+
+  /**
+   * Whether the finance lead may edit the shopping lifecycle.
+   *
+   * A real choice rather than a fixed rule: on a team whose finance lead runs
+   * the shopping process they should own it, and on one where that is a
+   * mentor's job they should not. Mentors always can, and only a mentor can
+   * flip the switch — a permission you can grant yourself is not a limit on
+   * anything. The database enforces the same thing in may_edit_statuses();
+   * this only decides whether the buttons are drawn.
+   */
+  const [settings, setSettings] = useState(null)
+  useEffect(() => {
+    let alive = true
+    supabase.from('app_settings').select('*').maybeSingle()
+      .then(({ data }) => { if (alive) setSettings(data || null) })
+    return () => { alive = false }
+  }, [])
+  const canEditStatuses = isMentor
+    || (isFinanceLead && !!settings?.finance_lead_edits_statuses)
+
+  async function setFinanceLeadEditsStatuses(on) {
+    const { error } = await supabase.from('app_settings')
+      .update({ finance_lead_edits_statuses: on, updated_at: new Date().toISOString() })
+      .eq('id', true)
+    if (error) { toast.error(error.message); return }
+    setSettings((prev) => ({ ...(prev || {}), finance_lead_edits_statuses: on }))
+    toast.success(t('saved'))
+  }
   const { refresh: refreshSeasons } = useSeason()
   // Accounts, categories, sources, vendors, priority levels and templates all
   // live in the shared lookups cache, which loads ONCE per sign-in. Editing any
@@ -20,7 +66,7 @@ export default function Settings() {
   const { reload: reloadLookups } = useLookups()
   const [tab, setTab] = useState('seasons')
 
-  const tabs = ['seasons', 'accounts', 'sources', 'categories', 'vendors', 'paymentMethods', 'templates', 'priorityLevels', 'shoppingFilters', 'members', 'alerts']
+  const tabs = ['seasons', 'accounts', 'sources', 'categories', 'vendors', 'paymentMethods', 'templates', 'priorityLevels', 'shoppingStatuses', 'shoppingFilters', 'members', 'alerts']
 
   const configs = {
     seasons: {
@@ -52,7 +98,7 @@ export default function Settings() {
       ],
     },
     sources: {
-      table: 'income_sources', orderBy: 'name', canWrite: isMentor,
+      table: 'income_sources', orderBy: 'name', canWrite: canCurate,
       onChanged: reloadLookups,
       fields: [
         { key: 'name', label: t('name'), type: 'text', required: true },
@@ -61,6 +107,11 @@ export default function Settings() {
           { value: 'fundraiser', label: 'Fundraiser' }, { value: 'dues', label: 'Dues' }, { value: 'other', label: 'Other' },
         ] },
         { key: 'contact', label: t('contact'), type: 'text' },
+        // Their own columns rather than more text inside `contact`: a phone
+        // number living in a free-text field cannot be dialled from a phone,
+        // and an address in there cannot be mailed.
+        { key: 'phone', label: t('phone'), type: 'text' },
+        { key: 'email', label: t('email'), type: 'text' },
         { key: 'is_active', label: t('active'), type: 'checkbox', default: true },
       ],
     },
@@ -78,7 +129,7 @@ export default function Settings() {
       ],
     },
     vendors: {
-      table: 'vendors', orderBy: 'name', canWrite: isMentor,
+      table: 'vendors', orderBy: 'name', canWrite: canCurate,
       onChanged: reloadLookups,
       fields: [
         { key: 'name', label: t('name'), type: 'text', required: true },
@@ -110,6 +161,39 @@ export default function Settings() {
         { key: 'is_active', label: t('active'), type: 'checkbox', default: true },
       ],
     },
+    shoppingStatuses: {
+      /**
+       * The shopping lifecycle itself (migration 63).
+       *
+       * Each row answers the questions the system asks about a status, so a
+       * status added here arrives with its permissions already enforced
+       * rather than landing in a gap no rule covers. The database holds the
+       * same rails this screen implies — a status in use cannot be deleted,
+       * the default cannot be removed, there is always exactly one default —
+       * because this screen is not the only way in.
+       *
+       * Who may edit it is a team setting, shown above the table.
+       */
+      table: 'shopping_statuses', orderBy: 'rank', canWrite: canEditStatuses,
+      onChanged: reloadLookups, hint: t('shoppingStatusesHint'),
+      fields: [
+        // The slug items are stored under. Fixed once created: an item
+        // carries it, so changing it would mean rewriting history. Rename for
+        // the team with the label instead.
+        { key: 'key', label: t('statusKey'), type: 'text', required: true, readOnlyOnEdit: true },
+        { key: 'label', label: t('name'), type: 'text', required: true },
+        { key: 'color', label: t('color'), type: 'text' },
+        { key: 'rank', label: t('lifecycleRank'), type: 'number', default: 0 },
+        { key: 'is_default', label: t('statusIsDefault'), type: 'checkbox', default: false },
+        { key: 'is_selectable', label: t('statusSelectable'), type: 'checkbox', default: true },
+        { key: 'is_open', label: t('statusOpen'), type: 'checkbox', default: false },
+        { key: 'is_buyable', label: t('statusBuyable'), type: 'checkbox', default: false },
+        { key: 'is_muted', label: t('mutedStatus'), type: 'checkbox', default: false },
+        { key: 'finance_lead_may_set', label: t('statusFinanceLeadMaySet'), type: 'checkbox', default: false },
+        { key: 'is_mentor_decided', label: t('statusMentorDecided'), type: 'checkbox', default: false },
+        { key: 'is_active', label: t('active'), type: 'checkbox', default: true },
+      ],
+    },
     shoppingFilters: {
       // Alphabetical, with no display-order field — the same call made for
       // payment methods: a handful of named things do not need arranging by
@@ -121,7 +205,7 @@ export default function Settings() {
       // hand-editing a JSON document in a settings form is a way to produce a
       // filter that silently matches nothing. SimpleCrud sends only the
       // fields it is given, so the payload survives a rename untouched.
-      table: 'shopping_filters', orderBy: 'name', canWrite: isMentor,
+      table: 'shopping_filters', orderBy: 'name', canWrite: canCurate,
       onChanged: reloadLookups, hint: t('shoppingFiltersHint'),
       fields: [
         { key: 'name', label: t('name'), type: 'text', required: true },
@@ -152,14 +236,32 @@ export default function Settings() {
           <button key={tb} className={'tab' + (tab === tb ? ' active' : '')} onClick={() => setTab(tb)}>{t(tb)}</button>
         ))}
       </div>
-      {/* Not on the templates tab: a student CAN edit there, and telling them
-          to ask a mentor for something they are allowed to do would send them
-          away from a job they can finish themselves. */}
-      {!isMentor && tab !== 'templates' && (
+      {/* Only where the reader genuinely cannot write. Telling someone to ask
+          a mentor for something they are allowed to do themselves sends them
+          away from a job they could have finished — which is why templates
+          were already excluded, and why the lists a finance lead curates are
+          excluded now. Driven by the panel's own canWrite so the message and
+          the buttons can never disagree. */}
+      {!isMentor && tab !== 'templates' && tab !== 'alerts'
+        && configs[tab] && !configs[tab].canWrite && (
         <p style={{ color: 'var(--text-faint)', fontSize: 13 }}>{t('contactMentor')}</p>
       )}
       {!isMentor && tab === 'templates' && canPropose && (
         <p style={{ color: 'var(--text-faint)', fontSize: 13 }}>{t('templatesStudentHint')}</p>
+      )}
+      {/* Shown on the statuses tab only, where it has meaning, and editable
+          only by a mentor. A finance lead who has been given the permission
+          sees it ticked and cannot untick it — which is the honest picture:
+          it is a mentor's decision, not theirs. */}
+      {tab === 'shoppingStatuses' && (isMentor || isFinanceLead) && (
+        <div className="panel panel-pad" style={{ marginBottom: 12 }}>
+          <label className="check-inline" style={{ marginInlineEnd: 0 }}>
+            <input type="checkbox" disabled={!isMentor}
+              checked={!!settings?.finance_lead_edits_statuses}
+              onChange={(e) => setFinanceLeadEditsStatuses(e.target.checked)} />
+            <span>{t('financeLeadEditsStatuses')}</span>
+          </label>
+        </div>
       )}
       {tab === 'members' && isMentor && <PendingUsers />}
       {/* Templates are the one settings table students may edit. They hold no

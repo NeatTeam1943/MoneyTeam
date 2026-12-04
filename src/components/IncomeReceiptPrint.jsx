@@ -55,7 +55,19 @@ export default function IncomeReceiptPrint({ txs, linesByTx, addressee }) {
   // each one lands — but it is ONE arrangement to the family, and one sheet is
   // the document they can read. Each row keeps its own payment's date.
   const rows = []
-  for (const tx of txs || []) {
+  /**
+   * Oldest payment first.
+   *
+   * The rows arrived in whatever order the table happened to be sorted in,
+   * which on the transactions screen is newest-first — so a cheque
+   * arrangement printed as January, December, November and read backwards.
+   * A payment schedule is a sequence, and a sequence on paper runs forwards.
+   * Sorted by date here rather than relying on the caller, so it is right
+   * whichever screen the selection came from.
+   */
+  const ordered = [...(txs || [])].sort(
+    (a, b) => String(a?.date || '').localeCompare(String(b?.date || '')))
+  for (const tx of ordered) {
     const ls = (linesByTx && linesByTx[tx.id]) || []
     if (ls.length) {
       for (const l of ls) rows.push({ ...l, _date: tx.date })

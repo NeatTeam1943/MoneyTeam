@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useLookups } from '../lib/useLookups'
 import { supabase } from '../lib/supabase'
 import { mutate } from '../lib/seasonCache'
 import { useI18n } from '../lib/i18n'
@@ -31,6 +32,7 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
     notes: editing?.notes || '',
     template_id: editing?.template_id || '',
     shipping_cost: editing?.shipping_cost ?? '',
+    price_usd: editing?.price_usd ?? '',
     team_scope: editing?.team_scope || 'both',
   }))
   const [spec, setSpec] = useState(() => editing?.spec || {})
@@ -45,7 +47,9 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
 
   // Which statuses this person may set here. On a NEW row there is no current
   // status to be locked by, so the row's status is the one being created.
-  const statusTargets = allowedStatusesFor({ isMentor, isFinanceLead }, editing?.status)
+  // The team's own lifecycle (migration 63), not a list compiled in here.
+  const rules = useLookups().statusRules
+  const statusTargets = allowedStatusesFor({ isMentor, isFinanceLead }, editing?.status, rules)
   // Fields saved before typed fields existed have no `type` — read them as text.
   const tfields = (template?.fields || []).map((fld) => ({ ...fld, type: fld.type || 'text' }))
 
@@ -69,7 +73,7 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
   function reasonsNeeded() {
     if (!editing) return []
     const out = []
-    if (f.status !== editing.status && statusChangeNeedsReason(editing.status, f.status)) {
+    if (f.status !== editing.status && statusChangeNeedsReason(editing.status, f.status, rules)) {
       out.push({ field: 'status', from: editing.status, to: f.status })
     }
     const lvl = levels.find((l) => l.id === f.priority_level_id)
@@ -126,6 +130,10 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
       // never asked the question stays distinguishable from one answered '0'.
       shipping_cost: f.shipping_cost === '' || f.shipping_cost == null
         ? null : Number(f.shipping_cost),
+      // A note about where est_price came from, never used in arithmetic —
+      // see migration 62. Blank means the item was not quoted in dollars.
+      price_usd: f.price_usd === '' || f.price_usd == null
+        ? null : Number(f.price_usd),
       team_scope: f.team_scope || 'both',
       spec: template ? spec : null,
       description: template ? composed : (f.notes || null),
@@ -280,6 +288,16 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
         <div className="field">
           <label>{t('unitCount')}</label>
           <input type="number" min="0" value={f.quantity} onChange={set('quantity')} />
+        </div>
+        {/* The supplier's own figure, for the many parts quoted in dollars.
+            Kept beside the shekel price rather than replacing it: every total
+            and budget is built from the shekel figure, and converting at
+            display time would make them drift with the exchange rate. This is
+            here so a request can be checked against the supplier's page. */}
+        <div className="field">
+          <label>{t('priceUsd')} ($)</label>
+          <input type="number" min="0" step="0.01" placeholder={t('optional')}
+            value={f.price_usd} onChange={set('price_usd')} />
         </div>
         {/* Optional, and separate from the unit price on purpose: a supplier
             quotes the part and the postage as two numbers, and folding them

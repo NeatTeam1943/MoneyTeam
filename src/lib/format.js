@@ -66,3 +66,41 @@ export const signedNet = (t) => {
   if (t.type === 'expense') return -Number(t.amount)
   return 0 // transfers net to zero; in_kind excluded from cash net
 }
+
+/**
+ * Black or white text, whichever can actually be read on `bg`.
+ *
+ * The team picks one colour for a status chip, not two, so the foreground has
+ * to be derived. Perceived brightness is not the average of the channels —
+ * green looks far lighter than blue at the same value — so the usual sRGB
+ * luminance weights are used.
+ *
+ * The choice is made by MEASURING both candidates and taking the better one,
+ * not by comparing the background to a brightness threshold. A threshold was
+ * the first attempt and it failed on exactly the colours a team picks for a
+ * status: orange, red and mid-grey all landed on the wrong side of it and got
+ * white text at 2.3:1, 3.8:1 and 3.1:1 — a rule, and unreadable.
+ *
+ * Accepts #rgb, #rrggbb and rgb(...). Anything it cannot parse falls back to
+ * the app's own text colour rather than guessing.
+ */
+export function readableOn(bg) {
+  const s = String(bg || '').trim()
+  let r, g, b
+  const hex = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i)
+  if (hex) {
+    const h = hex[1].length === 3 ? hex[1].replace(/./g, (c) => c + c) : hex[1]
+    r = parseInt(h.slice(0, 2), 16); g = parseInt(h.slice(2, 4), 16); b = parseInt(h.slice(4, 6), 16)
+  } else {
+    const m = s.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i)
+    if (!m) return 'var(--text)'
+    ;[, r, g, b] = m.map(Number)
+  }
+  if ([r, g, b].some((v) => !Number.isFinite(v))) return 'var(--text)'
+  const lin = (c) => { const x = c / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }
+  const L = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+  // Contrast ratio against each candidate; the better one wins.
+  const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+  const DARK = 0.00548   // #111
+  return ratio(L, DARK) >= ratio(L, 1) ? '#111' : '#fff'
+}

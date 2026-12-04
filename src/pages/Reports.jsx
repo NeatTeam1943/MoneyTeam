@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import Stat from '../components/Stat'
 import DateField from '../components/DateField'
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Legend,
   LineChart, Line, PieChart, Pie, Cell, ReferenceLine } from 'recharts'
@@ -22,7 +23,7 @@ import {
   totalsOf, byMonthOf, cumulativeOf, byCategoryOf, bySourceOf,
   byVendorOf, byAccountOf, topExpensesOf,
 } from '../domain/ledger'
-import { TOP_EXPENSES_LIMIT, TOP_VENDORS_LIMIT, TX, GROUPING, OPEN_STATUSES } from '../domain/constants'
+import { TOP_EXPENSES_LIMIT, TOP_VENDORS_LIMIT, TX, GROUPING } from '../domain/constants'
 import { buildBudgetRows } from '../domain/budgets'
 import { money, fmtDate, monthKey, typeColor, amountColor, signedColor, lineTotal } from '../lib/format'
 import { exportReport } from '../lib/export'
@@ -238,7 +239,7 @@ export default function Reports() {
   const requestedChart = useMemo(() => {
     const m = {}
     for (const r of shopping) {
-      if (!OPEN_STATUSES.includes(r.status)) continue
+      if (!lk.statusRules.open.includes(r.status)) continue
       if (!ts.matches(r.team_scope)) continue
       const k = lk.categoryName[r.category_id] || t('uncategorized')
       m[k] = (m[k] || 0) + lineTotal(r)
@@ -411,7 +412,6 @@ export default function Reports() {
                 <ShareTable rows={byScope} colors={byScope.map((d) => SCOPE_FILL[d.key])} />
             </Chart>
           </div>
-
 
           {/* The same views the other pages show, so a report is the whole
               picture rather than a subset someone has to supplement. */}
@@ -608,11 +608,3 @@ function Breakdown({ title, note, rows, signed }) {
   )
 }
 
-function Stat({ k, v, c }) {
-  return (
-    <div className="stat panel">
-      <div className="k">{k}</div>
-      <div className="v" style={{ color: c }}>{v}</div>
-    </div>
-  )
-}

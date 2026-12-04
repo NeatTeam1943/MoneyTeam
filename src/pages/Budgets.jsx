@@ -18,7 +18,7 @@ import { budgetFundingGap } from '../domain/goals'
 import BudgetRaise from '../components/BudgetRaise'
 import RaiseLog from '../components/RaiseLog'
 import { roundMoney } from '../domain/money'
-import { GROUPING, SCOPE, OPEN_STATUSES } from '../domain/constants'
+import { GROUPING, SCOPE } from '../domain/constants'
 import { emptyCalcRow, rowTotal, calcTotal, cleanCalc, calcStatus } from '../domain/budgetCalc'
 import Modal from '../components/Modal'
 import { catLabel } from '../context/LookupsContext'
@@ -175,6 +175,7 @@ export default function Budgets() {
     // Enables ownership-based attribution: a line counts against the budget it
     // was charged to, not against every budget sharing its category.
     parentOf: lk.parentOf,
+    openStatuses: lk.statusRules.open,
   })
 
   // Cards: always 'parent' (the roll-up), independent of the chart toggle.
@@ -208,7 +209,7 @@ export default function Budgets() {
     // The season's outstanding requests are just the open items, added once.
     const requested = roundMoney(
       shopping
-        .filter((r) => OPEN_STATUSES.includes(r.status) && ts.matches(r.team_scope))
+        .filter((r) => lk.statusRules.open.includes(r.status) && ts.matches(r.team_scope))
         .reduce((s, r) => s + lineTotal(r), 0))
 
     // Under one program: how much of the ceiling and of the outstanding
@@ -216,7 +217,7 @@ export default function Budgets() {
     // exclusive part can be changed without affecting the other programme.
     const plannedSplit = splitByExclusivity(top, (r) => r.amount, ts)
     const requestedSplit = splitByExclusivity(
-      shopping.filter((r) => OPEN_STATUSES.includes(r.status) && ts.matches(r.team_scope)),
+      shopping.filter((r) => lk.statusRules.open.includes(r.status) && ts.matches(r.team_scope)),
       (r) => lineTotal(r), ts)
 
     return { planned, spent, requested, remaining: roundMoney(planned - spent),
@@ -237,7 +238,47 @@ export default function Budgets() {
   const chartRows = useMemo(() => buildRows(categoryGrouping),
     [scopedBudgets, scopedExpenses, scopedShopping, budgetCat, lk, t, categoryGrouping])   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const chartData = useMemo(() => chartRows.map((r) => ({ name: r.team_scope === SCOPE.BOTH ? r.label : `${r.label} · ${r.team_scope.toUpperCase()}`, [t('spent')]: r.spent, [t('requested')]: r.requested })), [chartRows, t])
+  /**
+   * The chart's bars.
+   *
+   * ── Grouped by parent: one bar per budget, programs merged ─────────────
+   * The same groupSiblings() the cards use, so the chart and the cards above
+   * it describe the same thing. Before this the chart split every budget into
+   * its FRC and FTC halves even in the rolled-up view, which is how a reader
+   * ended up comparing a bar against a figure on a card that did not match
+   * it: three bars for one budget, each a part of the number printed above.
+   *
+   * ── Direct: one bar per budget, as entered ─────────────────────────────
+   * No merging, because that view exists precisely to see the parts. The
+   * scope is appended so two bars for one category can be told apart.
+   */
+  const chartData = useMemo(() => {
+    const rowsForChart = categoryGrouping === GROUPING.PARENT
+      ? groupSiblings(chartRows)
+      : chartRows
+    return rowsForChart.map((r) => ({
+      name: (categoryGrouping === GROUPING.PARENT || r.team_scope === SCOPE.BOTH)
+        ? r.label
+        : `${r.label} · ${r.team_scope.toUpperCase()}`,
+      // Planned stands alone; spent and requested stack against it, so the
+      // height of the stack is what the budget is committed to in total and
+      // the gap to the planned bar is what is left.
+      [t('budgeted')]: r.amount,
+      [t('spent')]: r.spent,
+      [t('requested')]: r.requested,
+    }))
+  }, [chartRows, categoryGrouping, t])
+
+  /**
+   * Enough width for the labels to be readable, scrolled sideways when there
+   * are more budgets than fit.
+   *
+   * A chart that fits every budget into the screen's width gives each one a
+   * few pixels and turns the axis into unreadable stubs — which is most of
+   * why the direct view could not be read at all. Below the threshold it
+   * stays full width and does not scroll.
+   */
+  const chartWidth = Math.max(chartData.length * 96, 320)
 
   // A budget's own filter, as a URL. The category carries its descendants on
   // the other side; the program is only added when the pot has one, since a
@@ -356,17 +397,31 @@ export default function Budgets() {
               <button className={'tab' + (categoryGrouping === 'parent' ? ' active' : '')} onClick={() => setCategoryGrouping('parent')}>{t('groupByParent')}</button>
             </div>
           </div>
-          <div className="chart-box" style={{ direction: 'ltr' }}>
+          {/* Scrolls sideways when there are more budgets than fit. Without
+              it every budget was squeezed into the screen's width, each
+              getting a few pixels, and the axis labels were unreadable stubs
+              — which is most of why the direct view could not be read. The
+              inner width is computed from the number of bars, so a short list
+              still fills the panel and does not scroll. */}
+          <div className="chart-box chart-scroll" style={{ direction: 'ltr' }}>
+            <div style={{ width: chartWidth, minWidth: '100%', height: '100%' }}>
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData} margin={{ left: 8, right: 8 }}>
                 <CartesianGrid stroke="var(--line)" vertical={false} />
                 <XAxis dataKey="name" tick={axis} /><YAxis tick={axis} width={64} />
                 <Tooltip contentStyle={tip} formatter={(v) => money(v)} />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Bar dataKey={t('spent')} fill="#ff9100" radius={[3, 3, 0, 0]} />
-                <Bar dataKey={t('requested')} fill="#1100ff" radius={[3, 3, 0, 0]} />
+                {/* What was set aside, on its own. */}
+                <Bar dataKey={t('budgeted')} fill="#8a93a8" radius={[3, 3, 0, 0]} />
+                {/* What it has actually cost so far, and what is still being
+                    asked for, stacked — so the two together can be read
+                    against the planned bar beside them. Only the top of a
+                    stack gets the rounded corners. */}
+                <Bar dataKey={t('spent')} stackId="committed" fill="#ff9100" />
+                <Bar dataKey={t('requested')} stackId="committed" fill="#1100ff" radius={[3, 3, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
+            </div>
           </div>
         </div>
       )}
@@ -529,7 +584,6 @@ export default function Budgets() {
         </div>
       )}
 
-
       {/* The page already knows every budget's label, including the program
           suffix, so the log does not have to re-derive it from ids. */}
       <RaiseLog rows={raises} onDecide={decideRaise} isMentor={isMentor}
@@ -543,7 +597,6 @@ export default function Budgets() {
             ? `${cat} · ${b.team_scope.toUpperCase()}`
             : cat
         }} />
-
 
       {raising && (
 
@@ -562,7 +615,6 @@ export default function Budgets() {
         />
 
       )}
-
 
       {open && (
         <BudgetForm

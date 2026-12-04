@@ -57,109 +57,113 @@ export const SHOPPING_STATUS = Object.freeze({
   CANCELLED: 'cancelled',
 })
 
-/** The statuses offered in the dropdowns, in the order a request moves through
- *  them. `wish` is left out, as it was before this list was named: it is the
- *  column's default from before approvals existed, nothing creates one now,
- *  and offering it would only let a dead state back in. Rows that still carry
- *  it are shown and filtered normally. */
-export const SELECTABLE_STATUSES = Object.freeze(
-  Object.values(SHOPPING_STATUS).filter((s) => s !== SHOPPING_STATUS.WISH))
+/* ---------------------------------------------------------------------------
+ *  The lifecycle is DATA now (migration 63). Everything below is the shape of
+ *  the questions the app asks about a status, plus the answers as they stood
+ *  when the list was hard-coded.
+ *
+ *  Those answers survive as DEFAULTS, and that is not nostalgia: they are what
+ *  gets used in the moments before the statuses table has loaded. Falling back
+ *  to "nothing is open" instead would empty the requested total and the
+ *  funding gap on first paint — a figure that looks like good news and is a
+ *  bug — so the fallback is today's correct answer, not an empty set.
+ * ------------------------------------------------------------------------ */
 
-/** Statuses that still count as "waiting to be bought", and so as money the
- *  team has not yet found.
- *
- *  `waiting_finance` MUST be in here. It is the column default, so every new
- *  row lands in it; leaving it out would empty the "requested" total on the
- *  dashboard and the funding gap on the budgets page within a day, and the
- *  figure would look like a win rather than a bug. `waiting_sponsor` is in for
- *  the same kind of reason: a sponsor may still decline, and a gap that
- *  quietly shrinks is wrong in the dangerous direction. */
-export const OPEN_STATUSES = Object.freeze([
-  SHOPPING_STATUS.WAITING_FINANCE,
-  SHOPPING_STATUS.PENDING,
-  SHOPPING_STATUS.WAITING_SPONSOR,
-  SHOPPING_STATUS.APPROVED,
-])
-
-/** Statuses a wish-list row can still be turned into a purchase from.
- *
- *  The same set as OPEN, by decision: a mentor seeing an obvious row should
- *  not have to walk it through triage before paying for it. Kept as its own
- *  name rather than an alias because the two answer different questions —
- *  "does this still cost us money" and "can I buy it right now" — and one is
- *  likely to narrow without the other. */
-export const BUYABLE_STATUSES = Object.freeze([...OPEN_STATUSES])
-
-/** The statuses a FINANCE LEAD may move a request into.
- *
- *  Triage, in other words: which queue is this in, or is it not happening.
- *  Approving, ordering and receiving are statements about money the team has
- *  committed and stay a mentor's to make.
- *
- *  This list is a copy of the one in guard_shopping_status() (migration 51),
- *  which is the real boundary — the app talks to PostgREST directly, so the
- *  UI only decides what is worth offering. If you change one, change both. */
-export const FINANCE_LEAD_STATUSES = Object.freeze([
-  SHOPPING_STATUS.WAITING_FINANCE,
-  SHOPPING_STATUS.WAITING_SPONSOR,
-  SHOPPING_STATUS.PENDING,
-  SHOPPING_STATUS.CANCELLED,
-])
-
-/** Statuses that mean a mentor has already decided on the item. A finance lead
- *  cannot move a row OUT of one of these — cancelling an approved or paid-for
- *  item would be overruling that decision. Also mirrored in migration 51. */
-export const MENTOR_DECIDED_STATUSES = Object.freeze([
-  SHOPPING_STATUS.APPROVED,
-  SHOPPING_STATUS.ORDERED,
-  SHOPPING_STATUS.RECEIVED,
-])
-
-/** How far along the chain a status sits.
- *
- *  Used for one question only: does this change move the request FORWARD?
- *  A move that does not — cancelling it, sending it back for more detail,
- *  parking it on a sponsor — is a decision the person who raised it deserves
- *  an explanation for, so it asks for one.
- *
- *  `waiting_sponsor` shares rank 1 with `waiting_finance` on purpose: it is a
- *  different queue at the same stage, not progress, so moving an item there
- *  from anywhere asks for a reason. `wish` and `cancelled` sit at 0, so
- *  REVIVING a cancelled row is forward motion and asks for nothing. */
-const STATUS_RANK = Object.freeze({
-  [SHOPPING_STATUS.CANCELLED]: 0,
-  [SHOPPING_STATUS.WISH]: 0,
-  [SHOPPING_STATUS.WAITING_FINANCE]: 1,
-  [SHOPPING_STATUS.WAITING_SPONSOR]: 1,
-  [SHOPPING_STATUS.PENDING]: 2,
-  [SHOPPING_STATUS.APPROVED]: 3,
-  [SHOPPING_STATUS.ORDERED]: 4,
-  [SHOPPING_STATUS.RECEIVED]: 5,
+/** The well-known keys. Still named because a few places legitimately mean one
+ *  specific status — where a new request starts, which one `wish` was — and
+ *  because they seed the table. They are NOT the list of what exists: a team
+ *  can add and remove statuses, so anything that asks "which statuses are
+ *  open" must ask the data. */
+export const DEFAULT_STATUS_RULES = Object.freeze({
+  /** Offered in the pickers. `wish` is out: nothing creates one any more and
+   *  offering it would let a dead state back in. */
+  selectable: Object.freeze(['waiting_finance', 'waiting_sponsor', 'pending_approval',
+    'approved', 'ordered', 'received', 'cancelled']),
+  /** Still wanted, and so still money the team has not found.
+   *  `waiting_finance` MUST be in here: it is where every new row starts, and
+   *  leaving it out would empty the dashboard's requested total within a day.
+   *  `waiting_sponsor` likewise — a sponsor may still decline, and a gap that
+   *  quietly shrinks is wrong in the dangerous direction. */
+  open: Object.freeze(['waiting_finance', 'pending_approval', 'waiting_sponsor', 'approved']),
+  /** Can still be turned into a purchase. The same four today, by decision —
+   *  a mentor seeing an obvious row should not have to walk it through triage
+   *  to pay for it — but a separate question: "does this still cost us money"
+   *  and "can I buy it right now" are likely to diverge. */
+  buyable: Object.freeze(['waiting_finance', 'pending_approval', 'waiting_sponsor', 'approved']),
+  /** Drawn as finished: greyed and pushed back. */
+  muted: Object.freeze(['received', 'cancelled']),
+  /** Triage: which queue is this in, or is it not happening. */
+  financeLeadMay: Object.freeze(['waiting_finance', 'waiting_sponsor', 'pending_approval', 'cancelled']),
+  /** A mentor has decided. A finance lead cannot move a row OUT of one of
+   *  these: cancelling an approved or paid-for item would overrule them. */
+  mentorDecided: Object.freeze(['approved', 'ordered', 'received']),
+  /** How far along the chain each sits, for the one question "did this move
+   *  forward". Two statuses may share a rank when they are different queues at
+   *  the same stage, so moving between them counts as sideways and asks for a
+   *  reason. `cancelled` sits at 0 so REVIVING a row is forward motion. */
+  rank: Object.freeze({
+    cancelled: 0, wish: 0, waiting_finance: 1, waiting_sponsor: 1,
+    pending_approval: 2, approved: 3, ordered: 4, received: 5,
+  }),
 })
 
-/** True when moving from -> to should ask why. */
-export function statusChangeNeedsReason(from, to) {
-  if (!from || from === to) return false
-  return (STATUS_RANK[to] ?? 0) <= (STATUS_RANK[from] ?? 0)
+/**
+ * Turn the rows of `shopping_statuses` into the sets the app asks about.
+ *
+ * An empty or missing list means the table has not loaded, and the defaults
+ * above answer instead — see why that matters, there.
+ */
+export function statusRules(statuses) {
+  if (!statuses || !statuses.length) return DEFAULT_STATUS_RULES
+  const keys = (flag) => statuses.filter((s) => s[flag]).map((s) => s.key)
+  return {
+    selectable: statuses.filter((s) => s.is_selectable && s.is_active !== false)
+      .slice().sort((a, b) => (a.rank - b.rank) || a.key.localeCompare(b.key))
+      .map((s) => s.key),
+    open: keys('is_open'),
+    buyable: keys('is_buyable'),
+    muted: keys('is_muted'),
+    financeLeadMay: keys('finance_lead_may_set'),
+    mentorDecided: keys('is_mentor_decided'),
+    rank: Object.fromEntries(statuses.map((s) => [s.key, Number(s.rank) || 0])),
+  }
 }
 
-/** Which statuses this person may move the given row into — the single answer
- *  used by the row dropdown, the form and the bulk action, so the three cannot
- *  disagree. An empty list means the row is not theirs to move. */
-export function allowedStatusesFor({ isMentor, isFinanceLead }, currentStatus) {
-  if (isMentor) return SELECTABLE_STATUSES
+/**
+ * Which statuses this person may move THIS item into.
+ *
+ * Only decides what is worth offering: the real boundary is
+ * guard_shopping_status() in the database, because the app talks to PostgREST
+ * directly. The two now read the same columns rather than two copies of a
+ * list, so they cannot drift.
+ */
+export function allowedStatusesFor({ isMentor, isFinanceLead }, currentStatus, rules = DEFAULT_STATUS_RULES) {
+  if (isMentor) return rules.selectable
   if (!isFinanceLead) return []
-  if (MENTOR_DECIDED_STATUSES.includes(currentStatus)) return []
-  return FINANCE_LEAD_STATUSES
+  if (rules.mentorDecided.includes(currentStatus)) return []
+  // Offered in the lifecycle's own order, and only statuses that are offered
+  // at all: a status can be set by a finance lead and still be one the team
+  // has taken out of the pickers.
+  return rules.selectable.filter((k) => rules.financeLeadMay.includes(k))
 }
 
-/** What the shopping list shows before anyone touches the filter.
- *  Everything except the two that are finished with: a received item has
- *  arrived and a cancelled one is not happening, so neither is something you
- *  are still working through. Both remain one click away. */
-export const DEFAULT_SHOPPING_STATUSES = Object.freeze(
-  Object.values(SHOPPING_STATUS).filter(
-    (s) => s !== SHOPPING_STATUS.RECEIVED && s !== SHOPPING_STATUS.CANCELLED))
+/** True when moving from -> to should ask why: anything that is not forward
+ *  motion is a decision the person who raised the request deserves explained. */
+export function statusChangeNeedsReason(from, to, rules = DEFAULT_STATUS_RULES) {
+  if (!from || from === to) return false
+  return (rules.rank[to] ?? 0) <= (rules.rank[from] ?? 0)
+}
+
+
+/** What the shopping list shows before anyone touches the filter: everything
+ *  that is not finished with. A received item has arrived and a cancelled one
+ *  is not happening, so neither is something you are still working through —
+ *  and "finished with" is now the team's own `is_muted` flag rather than those
+ *  two names, so a status they add and mark as closed is excluded too. Both
+ *  remain one click away. */
+export function defaultShoppingStatuses(rules = DEFAULT_STATUS_RULES) {
+  return rules.selectable.filter((k) => !rules.muted.includes(k))
+}
 
 /** Category roll-up modes for the budget chart. */
 export const GROUPING = Object.freeze({ DIRECT: 'direct', PARENT: 'parent' })

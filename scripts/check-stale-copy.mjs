@@ -267,49 +267,69 @@ const migration = (name) => src(`${MIGRATIONS_DIR}/${name}`)
 // where the UI is the only thing stopping someone, and this app sends PATCHes
 // straight to PostgREST.
 let ruleDrift = 0
-const sql = (() => {
-  try { return migration('51_finance_lead.sql') } catch {
+/**
+ * The shopping lifecycle must stay DATA on both sides.
+ *
+ * This check used to compare two hard-coded lists — FINANCE_LEAD_STATUSES in
+ * constants.js against the literal `new.status not in (...)` in the trigger —
+ * because the same rule was written twice and the copies could drift.
+ *
+ * Migration 63 removed the duplication: both sides now read the columns
+ * `finance_lead_may_set` and `is_mentor_decided`, so there is no list to
+ * compare. The invariant worth guarding changed shape with it, and the check
+ * had to change rather than be deleted: what matters now is that NEITHER side
+ * goes back to naming statuses. A hard-coded list would start overriding the
+ * team's own settings the moment they add a status, silently, in whichever of
+ * the two places was edited.
+ */
+const guardSql = (() => {
+  const named = migrationFiles.filter((f) => /guard_shopping_status/.test(src(`${MIGRATIONS_DIR}/${f}`)))
+  if (!named.length) {
     ruleDrift++
-    console.log(`  51_finance_lead.sql NOT FOUND in ${MIGRATIONS_DIR}/`)
-    console.log('         the JS/SQL permission comparison cannot run without it')
+    console.log(`  guard_shopping_status() NOT FOUND in ${MIGRATIONS_DIR}/`)
+    console.log('         the status permission rule cannot be checked without it')
     return ''
   }
+  // The last migration to define it wins, as it does when they are run in order.
+  return src(`${MIGRATIONS_DIR}/${named[named.length - 1]}`)
 })()
-if (sql) {
+
+if (guardSql) {
+  const fn = guardSql.slice(guardSql.indexOf('function public.guard_shopping_status'))
+  const body = fn.slice(0, fn.indexOf('$$;') + 3)
+
+  for (const col of ['finance_lead_may_set', 'is_mentor_decided']) {
+    if (!body.includes(col)) {
+      ruleDrift++
+      console.log(`  guard_shopping_status() NO LONGER READS ${col}`)
+      console.log('         the trigger decides by data; if it stopped, it is deciding by')
+      console.log('         something the Settings screen cannot change.')
+    }
+  }
+  // A list of status names inside the guard means the rule was hard-coded again.
+  const literals = [...body.matchAll(/in\s*\(\s*'[a-z_]+'\s*(?:,\s*'[a-z_]+'\s*)+\)/g)]
+  if (literals.length) {
+    ruleDrift++
+    console.log('  guard_shopping_status() NAMES STATUSES DIRECTLY')
+    console.log(`         ${literals[0][0].replace(/\s+/g, ' ')}`)
+    console.log('         The team can add and remove statuses, so a list here would')
+    console.log('         silently ignore whatever they set. Read the flag columns.')
+  }
+
+  // And the same on the JavaScript side.
   const consts = src('src/domain/constants.js')
-  // SHOPPING_STATUS.X -> its string value, so the JS lists can be compared
-  // against the literals the SQL uses.
-  const values = Object.fromEntries(
-    [...consts.matchAll(/^\s*([A-Z_]+):\s*'([a-z_]+)',/gm)].map((m) => [m[1], m[2]]))
-  const jsList = (name) => {
-    const at = consts.indexOf(`export const ${name} = Object.freeze([`)
-    if (at === -1) return null
-    const body = consts.slice(at, consts.indexOf('])', at))
-    return [...body.matchAll(/SHOPPING_STATUS\.([A-Z_]+)/g)].map((m) => values[m[1]]).sort()
-  }
-  const sqlList = (re) => {
-    const m = sql.match(re)
-    return m ? [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]).sort() : null
-  }
-  const pairs = [
-    ['FINANCE_LEAD_STATUSES', /new\.status not in \(([^)]*)\)/, 'what a finance lead may set'],
-    ['MENTOR_DECIDED_STATUSES', /old\.status in \(([^)]*)\)/, 'what locks a row against them'],
-  ]
-  for (const [name, re, what] of pairs) {
-    const a = jsList(name)
-    const b = sqlList(re)
-    if (!a || !b) {
+  for (const gone of ['FINANCE_LEAD_STATUSES', 'MENTOR_DECIDED_STATUSES', 'OPEN_STATUSES', 'BUYABLE_STATUSES']) {
+    if (new RegExp(`export const ${gone}\\b`).test(consts)) {
       ruleDrift++
-      console.log(`  CANNOT COMPARE ${name} WITH ${MIGRATIONS_DIR}/51_finance_lead.sql`)
-      console.log('         one of the two lists could not be read — check the names still match')
-      continue
+      console.log(`  ${gone} IS HARD-CODED AGAIN in constants.js`)
+      console.log('         these come from shopping_statuses now; a frozen list here')
+      console.log('         would override whatever the team sets in Settings.')
     }
-    if (a.join(',') !== b.join(',')) {
-      ruleDrift++
-      console.log(`  ${name} DISAGREES WITH THE TRIGGER (${what})`)
-      console.log(`         constants.js: ${a.join(', ')}`)
-      console.log(`         migration 51: ${b.join(', ')}`)
-    }
+  }
+  if (!/export function statusRules\(/.test(consts)) {
+    ruleDrift++
+    console.log('  statusRules() IS MISSING from constants.js')
+    console.log('         it is what turns the status table into the sets the app asks for.')
   }
 }
 

@@ -279,17 +279,28 @@ table.data tr:hover td { background: var(--panel-2); }
    are. Muted rather than faded: `opacity` would dim the figures too, and an
    amount you have to squint at is worse than one that is simply a quieter
    colour. The italic date carries it at a glance down the column. */
+/* A chart wider than its panel: scroll it sideways rather than crushing the
+   bars. overflow-y stays hidden so a stray vertical scrollbar cannot appear
+   inside a fixed-height box. */
+.chart-scroll { overflow-x: auto; overflow-y: hidden; }
+
 /* A heading you can fold away. Looks like a title rather than a button,
    because that is what it is doing — the caret is the only affordance it
    needs, and a full button here would read as an action. */
 .disclosure {
-  display: flex; align-items: center; gap: 8px;
-  width: 100%; margin: 0 0 10px; padding: 8px 2px;
+  /* inline-flex, not a full-width block. At width:100% the hit box ran the
+     entire width of the page, so a tap anywhere on that line — including the
+     empty space beside the word — opened the charts. The target is the label
+     and its caret, and nothing else. */
+  display: inline-flex; align-items: center; gap: 8px;
+  margin: 0 0 10px; padding: 8px 6px;
   background: none; border: 0; cursor: pointer;
   font: inherit; font-size: 13px; font-weight: 700;
   color: var(--text-dim); text-align: start;
 }
-.disclosure:hover { color: var(--text); }
+.disclosure:hover { color: var(--text); background: var(--panel-2); border-radius: var(--radius-sm); }
+/* So the row it sits on does not collapse around an inline element. */
+.disclosure-row { display: flex; }
 .disclosure-caret { font-size: 10px; line-height: 1; }
 
 /* A transaction dated ahead. The first version only dimmed the text, which

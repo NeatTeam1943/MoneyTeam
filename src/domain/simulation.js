@@ -46,9 +46,20 @@ export function newlyOver(projected, ownership) {
 /** Projected burn per budget.
  *  `spent` is deliberately NOT program-filtered: a shared pot already consumed
  *  by the other program has that much less left, whichever program is being
- *  simulated. Filtering it would project money that is already gone. */
+ *  simulated. Filtering it would project money that is already gone.
+ *
+ *  `budgets` must therefore be the WHOLE list, never a filtered one, because
+ *  the list is what spending is resolved against. Filtering it beforehand —
+ *  which the simulation used to do for the FRC/FTC toggle — removed the other
+ *  program's budgets from resolution, so their spending stopped resolving to
+ *  them and fell through onto the nearest shared pot instead. A shared budget
+ *  then reported the other program's purchases as its own, and only when a
+ *  program filter was on, which is exactly the shape of the bug that was
+ *  reported. Pass `isVisible` to choose which rows come back; resolution
+ *  still sees everything. */
 export function projectBudgets({
   budgets, lines, picked, extras, budgetCategory, inScopeFor, labelFor, parentOf,
+  isVisible = null,
 }) {
   // Spend is attributed exactly as the Budgets page attributes it: a line
   // counts against the budget it was charged to and rolls up one chain.
@@ -104,6 +115,9 @@ export function projectBudgets({
     const after = spent + planned
     return {
       id: b.id,
+      // The budget itself, so a caller can decide what to show without having
+      // to look it up again by id.
+      budget: b,
       label: labelFor(b),
       amount: roundMoney(amount),
       spent: roundMoney(spent),
@@ -115,8 +129,11 @@ export function projectBudgets({
       nowOver: roundMoney(after - amount) > 0 && amount > 0,
     }
   })
+  // Which rows the caller wants to SEE. Applied here, at the end, so every
+  // figure above was computed against the whole picture first.
+  const shown = isVisible ? rows.filter((r) => isVisible(r.budget)) : rows
   // Attached so callers can collapse a chain of warnings to its innermost
   // budget without rebuilding the ownership map themselves.
-  rows.ownership = ownership
-  return rows
+  shown.ownership = ownership
+  return shown
 }

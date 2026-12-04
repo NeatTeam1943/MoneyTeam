@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import Stat from '../components/Stat'
 import { useSearchParams } from 'react-router-dom'
 import DateField from '../components/DateField'
 import { supabase, withTimeout } from '../lib/supabase'
@@ -40,6 +41,12 @@ export default function Transactions() {
   const [loading, setLoading] = useState(true)
   const [zipping, setZipping] = useState(null)   // null | 'n/total'
   const [balances, setBalances] = useState([])
+  const [showBalances, setShowBalances] = useState(() => {
+    try { return localStorage.getItem('mt.tx.balances') === '1' } catch { return false }
+  })
+  useEffect(() => {
+    try { localStorage.setItem('mt.tx.balances', showBalances ? '1' : '0') } catch { /* private mode */ }
+  }, [showBalances])
   const [editing, setEditing] = useState(null)
   const [showForm, setShowForm] = useState(false)
   // "Create another": the values the next form starts from, and a counter that
@@ -142,6 +149,12 @@ export default function Transactions() {
   // about which side of today a payment falls on.
   const today = useMemo(() => todayLocal(), [])
   const isFuture = (r) => notYetArrived(r?.date, today)
+
+  const paymentMethodsOf = (row) => {
+    const seen = [...new Set((txLines[row?.id] || [])
+      .map((l) => (l.payment_method || '').trim()).filter(Boolean))]
+    return seen.length ? seen.join(' · ') : null
+  }
 
   const masked = (r) => r?.amounts_private && !isMentor
   const amountCell = (r, value) => (masked(r)
@@ -451,6 +464,29 @@ export default function Transactions() {
 
   return (
     <div>
+      {/* Where the money actually is, on the screen where it is being
+          recorded. The figures were already loaded here for the Excel export
+          and simply never shown — so entering a payment meant leaving for the
+          dashboard to check whether the account it came from could cover it.
+          Collapsed by default, remembered per browser: it is a reference, not
+          the reason anyone opened this page. */}
+      <div className="disclosure-row">
+        <button className="disclosure" aria-expanded={showBalances}
+          onClick={() => setShowBalances(!showBalances)}>
+          <span className="disclosure-caret" aria-hidden="true">{showBalances ? '\u25BE' : '\u25B8'}</span>
+          {t('accountBalances')}
+        </button>
+      </div>
+      {showBalances && (
+        <div className="stats">
+          {balances.map((b) => (
+            <Stat key={b.id} k={b.name} v={money(b.balance)}
+              c={Number(b.balance) < 0 ? 'var(--danger)' : 'var(--ok)'} small />
+          ))}
+          {!balances.length && <div className="empty">{t('noRows')}</div>}
+        </div>
+      )}
+
       <div className="toolbar">
         <SortControls sort={sort} setSort={setSort} columns={[
           { col: 'date', label: t('date') },
@@ -671,6 +707,17 @@ export default function Transactions() {
               // figures they describe.
               value: (txLines[detail.id] || []).length > 1 ? null : detail.categoryLabel,
             },
+            /**
+             * How it was paid.
+             *
+             * Stored on the LINES rather than on the transaction, because an
+             * income is entered as a breakdown and the method is asked once
+             * above it — so it is read back from the lines here. They all
+             * carry the same value by construction; if an older row somehow
+             * holds several, every one of them is named rather than one being
+             * picked and the rest hidden.
+             */
+            { label: t('paymentMethod'), value: paymentMethodsOf(detail) },
             !isParent && { label: t('payer'), value: detail.payer_display },
             { label: t('notes'), value: detail.notes, style: { whiteSpace: 'pre-wrap' } },
           ]}

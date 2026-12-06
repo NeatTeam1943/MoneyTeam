@@ -104,3 +104,38 @@ export function readableOn(bg) {
   const DARK = 0.00548   // #111
   return ratio(L, DARK) >= ratio(L, 1) ? '#111' : '#fff'
 }
+
+/**
+ * Parse a CSS colour into [r, g, b], or null if it is not one we can read.
+ *
+ * Shared with readableOn() so a colour that gets a readable foreground and a
+ * colour that gets a row tint are never two different ideas of what the
+ * string means.
+ */
+function rgbOf(value) {
+  const s = String(value || '').trim()
+  const hex = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i)
+  if (hex) {
+    const h = hex[1].length === 3 ? hex[1].replace(/./g, (c) => c + c) : hex[1]
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]
+  }
+  const m = s.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i)
+  if (!m) return null
+  const rgb = [Number(m[1]), Number(m[2]), Number(m[3])]
+  return rgb.every((v) => Number.isFinite(v)) ? rgb : null
+}
+
+/**
+ * The same colour, faint enough to sit behind text.
+ *
+ * Returned as rgba so it layers over whatever the panel already is: the app
+ * has a light and a dark theme, and a tint mixed against a fixed white would
+ * turn into a pale smear on the dark one. Alpha this low shifts the
+ * background by a few per cent, which reads as a tint and leaves the text
+ * contrast essentially where the theme put it.
+ */
+export function tint(value, alpha = 0.14) {
+  const rgb = rgbOf(value)
+  if (!rgb) return null
+  return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`
+}

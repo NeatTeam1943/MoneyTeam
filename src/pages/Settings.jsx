@@ -6,6 +6,8 @@ import { useSeason } from '../context/SeasonContext'
 import { useI18n } from '../lib/i18n'
 import { useLookups } from '../lib/useLookups'
 import SimpleCrud from '../components/SimpleCrud'
+import FilterSummary from '../components/FilterSummary'
+import FilterPayloadEditor from '../components/FilterPayloadEditor'
 import TemplatesManager from '../components/TemplatesManager'
 import AlertSettings from '../components/AlertSettings'
 import PendingUsers from '../components/PendingUsers'
@@ -202,15 +204,22 @@ export default function Settings() {
       // hand, and a number whose only job is to decide which comes first is a
       // question to answer for no gain. The `rank` column exists and is unused.
       //
-      // `payload` is deliberately NOT a field here. It is written from the
-      // shopping list, where the filters can actually be set and seen, and
-      // hand-editing a JSON document in a settings form is a way to produce a
-      // filter that silently matches nothing. SimpleCrud sends only the
-      // fields it is given, so the payload survives a rename untouched.
+      // `payload` used to be hidden here, on the grounds that hand-editing a
+      // JSON document is a way to produce a filter that matches nothing. The
+      // cost of hiding it was worse: a saved filter was a NAME and nothing
+      // else, so a filter whose name had drifted from its contents, or one
+      // naming a category since deleted, was indistinguishable from a working
+      // one. It is edited with the real controls now, generated from the same
+      // field list the shopping list is checked against.
       table: 'shopping_filters', orderBy: 'name', canWrite: canCurate,
       onChanged: reloadLookups, hint: t('shoppingFiltersHint'),
       fields: [
         { key: 'name', label: t('name'), type: 'text', required: true },
+        {
+          key: 'payload', label: t('whatItFilters'),
+          type: 'custom', Component: FilterPayloadEditor, default: {},
+          render: (row) => <FilterSummary payload={row.payload} />,
+        },
         { key: 'is_active', label: t('active'), type: 'checkbox', default: true },
       ],
     },

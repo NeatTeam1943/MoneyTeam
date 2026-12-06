@@ -174,9 +174,15 @@ export default function SimpleCrud({
                 )}
                 {fields.map((f, i) => (
                   <td key={f.key}>
-                    {tree && i === 0
-                      ? <TreeName row={r} value={r[f.key]} />
-                      : renderCell(r[f.key], f, dynOpts)}
+                    {/* A field may render itself from the WHOLE row: the
+                        saved-filter summary describes a jsonb payload against
+                        the current lookups, which a single cell value cannot
+                        do. */}
+                    {f.render
+                      ? f.render(r)
+                      : tree && i === 0
+                        ? <TreeName row={r} value={r[f.key]} />
+                        : renderCell(r[f.key], f, dynOpts)}
                   </td>
                 ))}
                 {canWrite && (
@@ -303,7 +309,14 @@ function CrudForm({ table, fields, editing, manualId, dynOpts = {}, onClose, onS
       {fields.map((fld) => (
         <div className="field" key={fld.key}>
           <label>{fld.label}</label>
-          {fld.type === 'checkbox' ? (
+          {/* A field may bring its own control. Used by the saved-filter
+              payload, which is a jsonb document needing the same multi-selects
+              the shopping list uses — teaching this component about filters
+              would put a second description of them here, which is the drift
+              domain/shoppingFilter.js exists to prevent. */}
+          {fld.type === 'custom' ? (
+            <fld.Component value={f[fld.key]} onChange={(v) => set(fld.key, v)} />
+          ) : fld.type === 'checkbox' ? (
             <input type="checkbox" checked={!!f[fld.key]} onChange={(e) => set(fld.key, e.target.checked)} style={{ width: 'auto' }} />
           ) : fld.dynamic ? (
             <select value={f[fld.key] ?? ''} onChange={(e) => set(fld.key, e.target.value)}>

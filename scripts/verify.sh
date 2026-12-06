@@ -41,6 +41,7 @@ step "money audit (shared/split)" bash scripts/audit-money.sh
 step "cache invalidation" bash scripts/check-cache.sh
 step "copy matches behaviour" node scripts/check-stale-copy.mjs
 step "required props at call sites" node scripts/check-component-props.mjs
+step "saved-filter shape agrees" node scripts/check-filter-fields.mjs
 step "every page mounts" node scripts/smoke-pages.mjs
 echo
 [ $fail -eq 0 ] && echo "  ALL CHECKS PASSED" || echo "  SOMETHING FAILED — do not ship"

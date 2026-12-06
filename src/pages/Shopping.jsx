@@ -9,7 +9,7 @@ import { useSeason } from '../context/SeasonContext'
 import { useI18n } from '../lib/i18n'
 import { useToast } from '../lib/toast'
 import { useLookups } from '../lib/useLookups'
-import { money, lineTotal, qtyOf, readableOn } from '../lib/format'
+import { money, lineTotal, qtyOf, readableOn, tint } from '../lib/format'
 import { exportShopping } from '../lib/export'
 import Modal from '../components/Modal'
 import ShoppingForm from '../components/ShoppingForm'
@@ -127,6 +127,19 @@ export default function Shopping() {
    * before any of this was editable.
    */
   const statusLabel = (status) => lk.statusStyle(status).label || t(status)
+  /**
+   * The row's own background, from the status colour.
+   *
+   * Returns undefined when the status has no colour, so the row keeps
+   * whatever the stylesheet gives it — including the striping and hover that
+   * an inline background would otherwise override on every row at once.
+   */
+  const rowStyle = (status, done) => {
+    const bg = tint(lk.statusStyle(status).color)
+    if (done) return { opacity: 0.5, background: bg || 'var(--panel-2)' }
+    return bg ? { background: bg } : undefined
+  }
+
   const statusChip = (status) => {
     const c = lk.statusStyle(status).color
     // A colour set by hand needs a readable foreground, and the team picks
@@ -845,10 +858,17 @@ export default function Shopping() {
                  * received and cancelled, so nothing moved when it became
                  * editable.
                  */
-                const done = lk.statusStyle(r.status).muted
+                const st = lk.statusStyle(r.status)
+                const done = st.muted
                 const canBuy = canTransact && rules.buyable.includes(r.status)
+                // The status colour tints the whole row, not just the chip:
+                // scanning a long list, the row is what the eye follows.
+                // Faint enough to read over, and layered as rgba so it works
+                // on both themes. A closed status still greys and fades as
+                // before; when it also has a colour, the tint shows through
+                // the fade rather than replacing it.
                 return (
-                  <tr key={r.id} style={done ? { opacity: 0.5, background: 'var(--panel-2)' } : undefined}>
+                  <tr key={r.id} style={rowStyle(r.status, done)}>
                     {canSelect && <td><input type="checkbox" checked={selected.has(r.id)} onChange={() => toggleSel(r.id)} style={{ width: 'auto' }} title={canBuy ? '' : t('notBuyable')} /></td>}
                     <td>
                       {canChangeStatus ? (

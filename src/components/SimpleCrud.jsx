@@ -15,12 +15,12 @@ import Modal from './Modal'
 //   "אלקטרוניקה" appearing at random and appearing under "רובוט" where it lives.
 export default function SimpleCrud({
   table, fields, orderBy, manualId, canWrite, hint, onChanged, tree,
-  // Some tables are a fixed set of rows whose CONTENT is editable: the
-  // shopping statuses, where the rows mirror a database enum that the
-  // permission rules are keyed on. Offering "add" there would promise a row
-  // the insert can only reject, and "delete" would quietly remove the styling
-  // for a status that still exists and is still in use.
   noAdd = false, noDelete = false,
+  // Primary key column. Every other table here is keyed on a uuid `id`, but
+  // shopping_statuses is keyed on its `key` — and with this hardcoded to
+  // 'id', editing and deleting a status silently addressed a column that
+  // does not exist. The panel looked complete and could only ever add.
+  pk = 'id',
 }) {
   const { t } = useI18n()
   const { session } = useAuth()
@@ -107,7 +107,14 @@ export default function SimpleCrud({
 
   async function del(row) {
     if (!confirm(t('confirmDelete'))) return
-    await supabase.from(table).delete().eq('id', row.id)
+    // The result was discarded, so a refusal the database raised on purpose
+    // — a status still in use, the one new requests start in — looked to the
+    // person like nothing happened at all.
+    const { error } = await supabase.from(table).delete().eq(pk, row[pk])
+    if (error) {
+      toast.error([error.message, error.hint].filter(Boolean).join(' — '))
+      return
+    }
     toast.success(t('deleted')); load(); notifyChanged()
   }
 
@@ -161,7 +168,7 @@ export default function SimpleCrud({
           </thead>
           <tbody>
             {displayRows.map((r) => (
-              <tr key={r.id}>
+              <tr key={r[pk]}>
                 {isMembers && canWrite && (
                   <td><input type="checkbox" checked={selected.has(r.id)} onChange={() => toggleOne(r.id)} style={{ width: 'auto' }} /></td>
                 )}
@@ -188,7 +195,7 @@ export default function SimpleCrud({
       </div>
       {open && (
         <CrudForm
-          table={table} fields={fields} editing={editing} manualId={manualId} dynOpts={dynOpts}
+          table={table} fields={fields} editing={editing} manualId={manualId} dynOpts={dynOpts} pk={pk}
           onClose={() => setOpen(false)}
           onSaved={() => { setOpen(false); toast.success(t('saved')); load(); notifyChanged() }}
         />
@@ -236,7 +243,7 @@ function renderCell(v, f, dynOpts = {}) {
   return v ?? '—'
 }
 
-function CrudForm({ table, fields, editing, manualId, dynOpts = {}, onClose, onSaved }) {
+function CrudForm({ table, fields, editing, manualId, dynOpts = {}, onClose, onSaved, pk = 'id' }) {
   const { t } = useI18n()
   const [f, setF] = useState(() => {
     const init = {}
@@ -261,11 +268,18 @@ function CrudForm({ table, fields, editing, manualId, dynOpts = {}, onClose, onS
       payload[fld.key] = v
     }
     let res
-    if (editing) res = await supabase.from(table).update(payload).eq('id', editing.id)
+    if (editing) res = await supabase.from(table).update(payload).eq(pk, editing[pk])
     else if (manualId) res = await supabase.from(table).insert({ id: f.id, ...payload })
     else res = await supabase.from(table).insert(payload)
     setBusy(false)
-    if (res.error) { setErr(res.error.message); return }
+    // PostgREST carries the database's HINT separately, and for the status
+    // rails the hint is the actionable half — "tick this or untick that".
+    // Showing only the message left the person told they were wrong and not
+    // what to do about it.
+    if (res.error) {
+      setErr([res.error.message, res.error.hint].filter(Boolean).join(' — '))
+      return
+    }
     onSaved()
   }
 
@@ -301,7 +315,19 @@ function CrudForm({ table, fields, editing, manualId, dynOpts = {}, onClose, onS
               {fld.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           ) : fld.type === 'color' ? (
-            <input type="color" value={f[fld.key] || '#8a8aa0'} onChange={(e) => set(fld.key, e.target.value)} style={{ height: 40 }} />
+            /* A native colour input cannot express "no colour": the moment it
+               is touched it holds one, and there is no way back. Empty is a
+               real state here — a status with no colour gets the app's own
+               chip styling, which is how all of them start — so the clear
+               button beside the picker is what makes it reachable again. */
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <input type="color" value={f[fld.key] || '#8a8aa0'}
+                onChange={(e) => set(fld.key, e.target.value)} style={{ height: 40 }} />
+              {f[fld.key]
+                ? <button type="button" className="btn btn-ghost btn-sm"
+                    onClick={() => set(fld.key, null)}>{t('noColor')}</button>
+                : <span style={{ color: 'var(--text-dim)', fontSize: 12 }}>{t('noColor')}</span>}
+            </span>
           ) : (
             <input
               /* readOnlyOnEdit: settable when the row is created and fixed

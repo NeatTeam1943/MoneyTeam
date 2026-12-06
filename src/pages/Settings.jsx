@@ -175,6 +175,8 @@ export default function Settings() {
        * Who may edit it is a team setting, shown above the table.
        */
       table: 'shopping_statuses', orderBy: 'rank', canWrite: canEditStatuses,
+      // Keyed on `key`, not a uuid `id` like every other table here.
+      pk: 'key',
       onChanged: reloadLookups, hint: t('shoppingStatusesHint'),
       fields: [
         // The slug items are stored under. Fixed once created: an item
@@ -182,7 +184,7 @@ export default function Settings() {
         // the team with the label instead.
         { key: 'key', label: t('statusKey'), type: 'text', required: true, readOnlyOnEdit: true },
         { key: 'label', label: t('name'), type: 'text', required: true },
-        { key: 'color', label: t('color'), type: 'text' },
+        { key: 'color', label: t('color'), type: 'color' },
         { key: 'rank', label: t('lifecycleRank'), type: 'number', default: 0 },
         { key: 'is_default', label: t('statusIsDefault'), type: 'checkbox', default: false },
         { key: 'is_selectable', label: t('statusSelectable'), type: 'checkbox', default: true },

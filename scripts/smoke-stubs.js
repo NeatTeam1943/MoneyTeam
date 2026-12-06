@@ -5,17 +5,21 @@ const ok = (data) => Promise.resolve({ data, error: null })
 const qb = (rows = []) => {
   const o = {}
   const self = () => o
-  for (const m of ['select','order','eq','neq','in','is','gte','lte','not','or','limit','range','filter','contains','overlaps'])
+  for (const m of ['select','order','neq','in','is','gte','lte','not','or','limit','range','filter','contains','overlaps'])
     o[m] = self
+  o.eq = (col, val) => { CALLS.push({ op: o.__op || 'select', col, val }); return o }
   o.then = (res, rej) => ok(rows).then(res, rej)
   o.insert = () => ({ select: () => ({ single: () => ok(rows[0] || {}) }), then: (r) => ok(rows).then(r) })
-  o.update = () => o
-  o.delete = () => o
+  o.update = () => { o.__op = 'update'; return o }
+  o.delete = () => { o.__op = 'delete'; return o }
   o.maybeSingle = () => ok(rows[0] || null)
   o.single = () => ok(rows[0] || null)
   return o
 }
 export const TABLES = {}
+// Records what the page actually sent, so a test can assert the column a
+// delete or update addressed rather than trusting that it looked right.
+export const CALLS = []
 export const supabase = {
   from: (t) => qb(TABLES[t] || []),
   rpc: () => ok([]),

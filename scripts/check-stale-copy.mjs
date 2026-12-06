@@ -283,7 +283,12 @@ let ruleDrift = 0
  * the two places was edited.
  */
 const guardSql = (() => {
-  const named = migrationFiles.filter((f) => /guard_shopping_status/.test(src(`${MIGRATIONS_DIR}/${f}`)))
+  // Anchored on the opening paren: guard_shopping_statuseS() is a different
+  // function (the rails on the status LIST), and it contains this one's name
+  // as a substring. Without the paren, migration 64 was picked up as though
+  // it redefined the per-item guard, and the check reported that the rule had
+  // stopped reading its columns when it had not moved at all.
+  const named = migrationFiles.filter((f) => /function public\.guard_shopping_status\(/.test(src(`${MIGRATIONS_DIR}/${f}`)))
   if (!named.length) {
     ruleDrift++
     console.log(`  guard_shopping_status() NOT FOUND in ${MIGRATIONS_DIR}/`)
@@ -295,7 +300,7 @@ const guardSql = (() => {
 })()
 
 if (guardSql) {
-  const fn = guardSql.slice(guardSql.indexOf('function public.guard_shopping_status'))
+  const fn = guardSql.slice(guardSql.indexOf('function public.guard_shopping_status('))
   const body = fn.slice(0, fn.indexOf('$$;') + 3)
 
   for (const col of ['finance_lead_may_set', 'is_mentor_decided']) {

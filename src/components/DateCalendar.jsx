@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import Chevron from './Chevron'
 import { useI18n } from '../lib/i18n'
 import { isoDate, addDays, weekStart } from '../domain/targetDate'
 
@@ -61,10 +62,10 @@ export default function DateCalendar({ value, min, weekly, onPick }) {
     <div className="cal">
       <div className="cal-head">
         <button type="button" className="cal-nav" onClick={() => step(-1)}
-          disabled={!canGoBack} aria-label={t('prevMonth')}>›</button>
+          disabled={!canGoBack} aria-label={t('prevMonth')}><Chevron dir="right" /></button>
         <span className="cal-title">{monthNames[cursor.m]} {cursor.y}</span>
         <button type="button" className="cal-nav" onClick={() => step(1)}
-          aria-label={t('nextMonth')}>‹</button>
+          aria-label={t('nextMonth')}><Chevron dir="left" /></button>
       </div>
 
       <div className="cal-grid cal-dow">

@@ -10,7 +10,7 @@ import Modal from './Modal'
 import { catLabel } from '../context/LookupsContext'
 import { TeamScopePicker } from './TeamScope'
 import { SHOPPING_STATUS, allowedStatusesFor, statusChangeNeedsReason } from '../domain/constants'
-import { dateBounds, snapToGranularity, outsideWindow } from '../domain/targetDate'
+import { dateBounds, snapToGranularity, outsideWindow, weekOptions, weekRangeLabel } from '../domain/targetDate'
 import ReasonPrompt from './ReasonPrompt'
 
 export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsActive, levels, templates = [], onClose, onSaved }) {
@@ -55,6 +55,7 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
   // The priority currently chosen decides how the target date is picked.
   const pickedLevel = levels.find((l) => l.id === f.priority_level_id) || null
   const dateLimits = dateBounds(pickedLevel)
+  const weekChoices = weekOptions(pickedLevel)
   const statusTargets = allowedStatusesFor({ isMentor, isFinanceLead }, editing?.status, rules)
   // Fields saved before typed fields existed have no `type` — read them as text.
   const tfields = (template?.fields || []).map((fld) => ({ ...fld, type: fld.type || 'text' }))
@@ -349,15 +350,34 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
             after picking is what will come back from the server. */}
         <div className="field">
           <label>{t('targetDate')}</label>
-          <input type="date" value={f.target_date || ''}
-            min={dateLimits.min} max={dateLimits.max || undefined}
-            onChange={(e) => setF((prev) => ({
-              ...prev, target_date: snapToGranularity(e.target.value, pickedLevel),
-            }))} />
-          {f.target_date && dateLimits.weekly && (
-            <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 4 }}>
-              {t('weekOf')} {f.target_date}
-            </div>
+          {dateLimits.weekly ? (
+            /* A list of weeks, not a day calendar. The calendar invited a
+               day and then moved it to the Sunday, which read as the field
+               correcting the person rather than as "this priority is chosen
+               by week". type="week" is no good either: its weeks are ISO and
+               start on Monday, so they would be a day off at both ends. */
+            <select value={f.target_date || ''}
+              onChange={(e) => setF((prev) => ({ ...prev, target_date: e.target.value }))}>
+              <option value="">—</option>
+              {weekChoices.map((w) => (
+                <option key={w} value={w}>{t('weekOf')} {weekRangeLabel(w)}</option>
+              ))}
+              {/* A date already on the row that is not one of the offered
+                  weeks — saved before the window moved, or before this
+                  priority became weekly — stays selectable so opening the
+                  form does not silently clear it. */}
+              {f.target_date && !weekChoices.includes(f.target_date) && (
+                <option value={f.target_date}>
+                  {t('weekOf')} {weekRangeLabel(f.target_date)}
+                </option>
+              )}
+            </select>
+          ) : (
+            <input type="date" value={f.target_date || ''}
+              min={dateLimits.min} max={dateLimits.max || undefined}
+              onChange={(e) => setF((prev) => ({
+                ...prev, target_date: snapToGranularity(e.target.value, pickedLevel),
+              }))} />
           )}
           {/* A warning, not a block. A date saved weeks ago can fall outside
               today's window through nothing but time passing, and refusing to

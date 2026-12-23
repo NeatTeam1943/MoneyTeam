@@ -27,7 +27,7 @@ export function weekStart(iso) {
   return isoDate(d)
 }
 
-const addDays = (iso, n) => {
+export const addDays = (iso, n) => {
   const d = new Date(`${iso}T00:00:00`)
   d.setDate(d.getDate() + n)
   return isoDate(d)
@@ -71,4 +71,40 @@ export function outsideWindow(iso, level, today = isoDate(new Date())) {
   const { min, max } = dateBounds(level, today)
   if (iso < min) return true
   return !!max && iso > max
+}
+
+/**
+ * The weeks a weekly priority may be given, each as its Sunday.
+ *
+ * A weekly priority used to be offered as an ordinary date input: a day
+ * calendar, on which someone picked a Wednesday and watched it jump to the
+ * Sunday afterwards. The control said "pick a day" and the system meant
+ * "pick a week", and the snap looked like the field correcting them.
+ *
+ * `<input type="week">` is not the answer either — its weeks are ISO, which
+ * start on MONDAY, so week 3 would run Mon–Sun while everything else here
+ * runs Sun–Sat. The two would disagree by a day at both ends.
+ *
+ * Returns [] for a daily priority, so the caller renders a date input.
+ */
+export function weekOptions(level, today = isoDate(new Date()), cap = 52) {
+  const { min, max, weekly } = dateBounds(level, today)
+  if (!weekly) return []
+  const out = []
+  let cur = weekStart(min)
+  // No window means no limit, which still cannot mean an endless list.
+  const last = max ? weekStart(max) : addDays(weekStart(min), 7 * (cap - 1))
+  while (cur <= last && out.length < cap) {
+    out.push(cur)
+    cur = addDays(cur, 7)
+  }
+  return out
+}
+
+/** "03/01 – 09/01": the Sunday that starts a week and the Saturday that ends
+ *  it, so what is being chosen is a span and not a single day. */
+export function weekRangeLabel(sundayIso) {
+  const end = addDays(sundayIso, 6)
+  const dm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
+  return `${dm(sundayIso)} – ${dm(end)}`
 }

@@ -122,3 +122,38 @@ export function isOverdue(iso, level, today = isoDate(new Date())) {
   const end = level?.date_granularity === 'week' ? addDays(weekStart(iso), 6) : iso
   return end < today
 }
+
+/** Beyond this many days a list stops being a control and becomes a wall of
+ *  options; the calendar is better for a window that wide. */
+export const DAY_LIST_CAP = 60
+
+/**
+ * The days a daily priority may be given.
+ *
+ * A date input with min/max is advisory, not binding: the native picker on
+ * Android offers a keyboard entry that walks straight past both, which is how
+ * a date three weeks outside the window got chosen and then flagged in red.
+ * Offering only the allowed days removes the question.
+ *
+ * Returns [] when there is no window (nothing to restrict) or when the window
+ * is too wide to list, and the caller falls back to a date input.
+ */
+export function dayOptions(level, today = isoDate(new Date())) {
+  const { min, max, weekly } = dateBounds(level, today)
+  if (weekly || !max) return []
+  const out = []
+  let cur = min
+  while (cur <= max && out.length <= DAY_LIST_CAP) {
+    out.push(cur)
+    cur = addDays(cur, 1)
+  }
+  return out.length > DAY_LIST_CAP ? [] : out
+}
+
+/** "23/12/2026 – 27/12/2026", or null when the priority sets no window. */
+export function rangeLabel(level, today = isoDate(new Date())) {
+  const { min, max } = dateBounds(level, today)
+  if (!max) return null
+  const dmy = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`
+  return `${dmy(min)} – ${dmy(max)}`
+}

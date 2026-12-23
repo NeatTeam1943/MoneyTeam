@@ -596,6 +596,38 @@ let unrebuiltView = 0
   })
 }
 
-bad += inlineSize + lockLeak + unguardedPayer + unbranched + bareUid + statusCopy + undef + ruleDrift + handlerArgs + calledMaps + missingCols + statusViaT + unrebuiltView
+// ---------------------------------------------------------------------------
+// Bidi-mirrored characters in rendered text
+//
+// The whole app is RTL. Every arrow-shaped character one naturally reaches
+// for — < > \u2039 \u203a \u00ab \u00bb — carries the Unicode Bidi_Mirrored
+// property, so the browser FLIPS it when it sits in RTL text. A \u203a written
+// in the markup reaches the screen pointing left. This is invisible in the
+// source and invisible in review, and on screen it reads as the buttons being
+// in the wrong order rather than as a character problem, which sends whoever
+// fixes it to the wrong place. The month arrows in DateCalendar hit exactly
+// this. Arrows get drawn as SVG paths, which have no such property.
+//
+// Only text between JSX tags is checked: these characters are fine in
+// comparisons, in arrow functions, and in JSX syntax itself.
+// ---------------------------------------------------------------------------
+const MIRRORED = '\u2039\u203a\u00ab\u00bb\u276c\u276d\u2770\u2771'
+let mirroredGlyph = 0
+for (const f of walk('src')) {
+  if (f === 'src/lib/i18n.jsx') continue
+  const lines = src(f).split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const code = lines[i].replace(/\/\/.*$/, '')
+    for (const m of code.matchAll(/>([^<>{}\n]*)</g)) {
+      const hit = [...m[1]].find((c) => MIRRORED.includes(c))
+      if (!hit) continue
+      mirroredGlyph++
+      console.log(`  BIDI-MIRRORED CHARACTER ${JSON.stringify(hit)} in ${f}:${i + 1}`)
+      console.log('         it renders flipped in this RTL app. Draw the arrow as an SVG path.')
+    }
+  }
+}
+
+bad += inlineSize + lockLeak + unguardedPayer + unbranched + bareUid + statusCopy + undef + ruleDrift + handlerArgs + calledMaps + missingCols + statusViaT + unrebuiltView + mirroredGlyph
 console.log(bad ? `\n  ${bad} problem(s)` : '  no stale strings')
 process.exit(bad ? 1 : 0)

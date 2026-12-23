@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import Chevron from './Chevron'
 import { supabase } from '../lib/supabase'
 import { useI18n } from '../lib/i18n'
 import Modal from './Modal'
@@ -211,12 +212,12 @@ function ReceiptPreviewInner({ path, number, onClose, position }) {
       {position && (
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'center', marginBottom: 8 }}>
           <button className="btn btn-ghost btn-sm" disabled={position.i === 0}
-            onClick={() => position.go(position.i - 1)}>‹</button>
+            onClick={() => position.go(position.i - 1)}><Chevron dir="right" /></button>
           <span className="mono" style={{ fontSize: 12, color: 'var(--text-dim)' }}>
             {position.i + 1} / {position.n}
           </span>
           <button className="btn btn-ghost btn-sm" disabled={position.i === position.n - 1}
-            onClick={() => position.go(position.i + 1)}>›</button>
+            onClick={() => position.go(position.i + 1)}><Chevron dir="left" /></button>
         </div>
       )}
       <ul className="mono" style={{ fontSize: 12, color: 'var(--text-faint)', paddingInlineStart: 18, lineHeight: 1.9 }}>

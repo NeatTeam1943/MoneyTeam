@@ -372,6 +372,11 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
           }}>
             <option value="">—</option>
             {levels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+            {/* Same for the form: editing an item filed under a priority
+                that has since been retired must not quietly clear it. */}
+            {editing?.priority_level_id && !levels.some((l) => l.id === editing.priority_level_id) && (
+              <option value={editing.priority_level_id}>{lk.levelName[editing.priority_level_id] || '—'}</option>
+            )}
           </select>
           {!levels.length && (
             <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 4 }}>

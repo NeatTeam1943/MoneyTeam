@@ -29,7 +29,7 @@ export const supabase = {
   auth: { getSession: () => ok({ session: null }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) },
 }
 export const withTimeout = (p) => p
-export const useAuth = () => ({ session: { user: { id: 'u1' } }, isParent: false, isMentor: true, isFinanceLead: false, role: 'mentor' })
+export const useAuth = () => ({ session: { user: { id: 'u1' } }, isParent: false, isMentor: true, isFinanceLead: false, role: 'mentor', canAddShopping: true, canChangeStatus: true, canDeleteAnyShopping: true, canTransact: true })
 export const useSeason = () => ({ activeId: 's1', active: { id: 's1', name: '2026', budgets_locked: false }, refresh: () => {} })
 export const useTeamScope = () => ({ scopes: ['frc','ftc'], all: true, has: () => true, matches: () => true, label: () => '' })
 export const TeamScopeBadge = () => null

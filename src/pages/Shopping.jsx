@@ -825,7 +825,7 @@ export default function Shopping() {
         {canChangeStatus && selectedItems.length > 0 && lk.levels.length > 0 && (
           <select value="" onChange={(e) => { if (e.target.value) bulkPriority(e.target.value) }}>
             <option value="">{t('bulkSetPriority')} ({selectedItems.length})</option>
-            {lk.levels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+            {lk.levelsActive.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
           </select>
         )}
         {canTransact && buyableItems.length > 0 && <button className="btn btn-primary" onClick={() => setBuyOpen(true)}>{t('buySelected')} ({buyableItems.length})</button>}
@@ -888,7 +888,14 @@ export default function Shopping() {
                             color: lvl.color || 'var(--text)',
                           } : undefined}>
                           <option value="">—</option>
-                          {lk.levels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                          {lk.levelsActive.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                          {/* A retired priority on an existing row stays in
+                              its own dropdown. Without this the select would
+                              show blank for a value the row really holds, and
+                              the first touch would overwrite it. */}
+                          {lvl && !lk.levelsActive.some((l) => l.id === lvl.id) && (
+                            <option value={lvl.id}>{lvl.name}</option>
+                          )}
                         </select>
                       ) : (
                         lvl ? <span className="pill" style={{ background: (lvl.color || '#8a8aa0') + '22', color: lvl.color || '#5b6472' }}>{lvl.name}</span> : '—'
@@ -1140,7 +1147,7 @@ export default function Shopping() {
       {showForm && (
         <ShoppingForm
           editing={editing} seasonId={activeId}
-          categoryTree={lk.categoryTree} vendorsActive={lk.vendorsActive} levels={lk.levels} templates={lk.templatesActive}
+          categoryTree={lk.categoryTreeActive} vendorsActive={lk.vendorsActive} levels={lk.levelsActive} templates={lk.templatesActive}
           onClose={() => setShowForm(false)}
           onSaved={() => { setShowForm(false); toast.success(t('saved')); load() }}
         />

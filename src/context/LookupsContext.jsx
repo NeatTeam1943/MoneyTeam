@@ -154,7 +154,15 @@ export function LookupsProvider({ children }) {
       vendorsActive: vendors.filter(isActive),
       paymentMethodsActive: paymentMethods.filter(isActive),
       templatesActive: templates.filter(isActive),
+      // Priorities and categories can be retired now (migration 67). The
+      // UNFILTERED lists stay exactly as they were, because they are what
+      // resolves a name: an item bought two seasons ago under a priority
+      // since retired must still show that priority's name, not a blank.
+      // Only the pickers for NEW entries use these.
+      levelsActive: levels.filter(isActive),
+      categoriesActive: categories.filter(isActive),
       categoryTree: buildTree(categories),
+      categoryTreeActive: buildTree(categories.filter(isActive)),
       parentOf: Object.fromEntries(categories.map((c) => [c.id, c.parent_id])),
       descendantsOf: (id) => descendants[id] || new Set([id]),
       accountName: nameMap(accounts),

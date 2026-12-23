@@ -22,6 +22,7 @@ import DetailPanel from '../components/DetailPanel'
 import { filterRows, sortRows, currentNoteFor } from '../domain/shopping'
 import { splitByExclusivity } from '../lib/teamScope'
 import { SHOPPING_STATUS, allowedStatusesFor, defaultShoppingStatuses, statusChangeNeedsReason } from '../domain/constants'
+import { isoDate } from '../domain/targetDate'
 import ReasonPrompt from '../components/ReasonPrompt'
 
 // Axis labels and grid lines follow the theme too: #4c5570 on a dark panel is
@@ -127,6 +128,7 @@ export default function Shopping() {
    * before any of this was editable.
    */
   const statusLabel = (status) => lk.statusLabel(status)
+  const todayIso = isoDate(new Date())
   /**
    * The row's own background, from the status colour.
    *
@@ -842,7 +844,7 @@ export default function Shopping() {
                   checked={allFilteredSelected}
                   onChange={() => (allFilteredSelected ? clearSelection() : selectAllFiltered())}
                   title={t('selectAllFiltered')} /></th>}
-                {th('priority', t('priority'))}{th('name', t('name'))}<th>{t('teamScope')}</th><th>{t('sku')}</th>{th('category', t('category'))}
+                {th('priority', t('priority'))}{th('target_date', t('targetDate'))}{th('name', t('name'))}<th>{t('teamScope')}</th><th>{t('sku')}</th>{th('category', t('category'))}
                 {th('vendor', t('vendor'))}{th('est_price', t('estPrice'))}{th('quantity', t('quantity'))}{th('status', t('status'))}
                 <th>{t('url')}</th>{th('ownerName', t('requestedBy'))}{(canAddShopping || canTransact) && <th>{t('actions')}</th>}
               </tr>
@@ -891,6 +893,18 @@ export default function Shopping() {
                       ) : (
                         lvl ? <span className="pill" style={{ background: (lvl.color || '#8a8aa0') + '22', color: lvl.color || '#5b6472' }}>{lvl.name}</span> : '—'
                       )}
+                    </td>
+                    {/* When the team wants it by (issue #11). A weekly
+                        priority stores the week's Sunday, so it is labelled
+                        as a week rather than shown as a bare date that looks
+                        like a specific day. Past dates are marked, since a
+                        target that has gone by is the thing worth seeing. */}
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      {r.target_date ? (
+                        <span style={r.target_date < todayIso ? { color: 'var(--danger)' } : undefined}>
+                          {lvl?.date_granularity === 'week' ? `${t('weekOf')} ` : ''}{r.target_date}
+                        </span>
+                      ) : '—'}
                     </td>
                     <td className="desc-cell">
                       <button type="button" className="link-cell clamp-2" title={r.name}

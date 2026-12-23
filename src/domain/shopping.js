@@ -37,6 +37,11 @@ export function sortValue(row, col, { rankOf, statusLabel }) {
     case 'name': return row.name || ''
     case 'vendor': return row.vendor || ''
     case 'status': return statusLabel(row.status) || ''
+    // Undated rows sort LAST ascending, not first. Falling through to the
+    // default returned '', which sorts before every real date — so asking for
+    // "soonest target first" put every item with no target at the top and
+    // buried the deadlines the sort was for.
+    case 'target_date': return row.target_date || '9999-12-31'
     default: return row[col] ?? ''
   }
 }

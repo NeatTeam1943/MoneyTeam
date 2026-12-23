@@ -558,6 +558,44 @@ for (const f of walk('src')) {
   }
 }
 
-bad += inlineSize + lockLeak + unguardedPayer + unbranched + bareUid + statusCopy + undef + ruleDrift + handlerArgs + calledMaps + missingCols + statusViaT
+// --- adding a column to transactions means rebuilding its view -------------
+// Postgres expands `*` when a view is CREATED and freezes the column list.
+// `select t.*` therefore does NOT pick up a column added later: the column
+// exists, the app writes it, and every read comes back undefined with nothing
+// failing to say so. The column-vs-view rule below skips `t.*` views for
+// exactly the wrong reason — it assumes they always have everything.
+//
+// What matters is ORDER. A column added before the view was last rebuilt is
+// fine, because that rebuild picked it up; only a column added after the last
+// rebuild is missing. Checking "adds a column => rebuilds in the same file"
+// flagged four historical migrations that migration 54 had already fixed, and
+// a check that cries wolf is one nobody reads.
+//
+// Caught when income_source_other and hide_payer were added in migration 65
+// and reached no screen at all.
+let unrebuiltView = 0
+{
+  const ordered = [...migrationFiles].sort(
+    (a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0))
+  const rebuildsView = (text) =>
+    /create\s+(or replace\s+)?view\s+public\.transactions_view/i.test(text)
+  const addsColumn = (text) =>
+    /alter table\s+public\.transactions\b[\s\S]{0,400}?add column/i.test(text)
+
+  let lastRebuild = -1
+  ordered.forEach((f, i) => { if (rebuildsView(src(`${MIGRATIONS_DIR}/${f}`))) lastRebuild = i })
+
+  ordered.forEach((f, i) => {
+    if (i <= lastRebuild) return
+    if (!addsColumn(src(`${MIGRATIONS_DIR}/${f}`))) return
+    unrebuiltView++
+    console.log(`  COLUMN ADDED TO transactions AFTER THE LAST VIEW REBUILD: ${f}`)
+    console.log('         transactions_view is `select t.*`, which Postgres froze when the')
+    console.log(`         view was last created (${ordered[lastRebuild] || 'never'}) — the new column`)
+    console.log('         reads as undefined in the UI. Recreate the view in this migration.')
+  })
+}
+
+bad += inlineSize + lockLeak + unguardedPayer + unbranched + bareUid + statusCopy + undef + ruleDrift + handlerArgs + calledMaps + missingCols + statusViaT + unrebuiltView
 console.log(bad ? `\n  ${bad} problem(s)` : '  no stale strings')
 process.exit(bad ? 1 : 0)

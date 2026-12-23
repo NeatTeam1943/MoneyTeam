@@ -149,7 +149,16 @@ export default function Settings() {
         // — moving an item to one of them then asks why, and the answer is
         // kept on the item.
         { key: 'requires_reason', label: t('requiresReason'), type: 'checkbox', default: false },
+        // How a target date is CHOSEN for an item at this priority (issue
+        // #11). An urgent level is picked to the day and only days out; a
+        // routine one is picked by week and may be weeks away.
+        { key: 'date_granularity', label: t('dateGranularity'), type: 'select', default: 'day',
+          options: [{ value: 'day', label: t('byDay') }, { value: 'week', label: t('byWeek') }] },
+        // Blank means no limit, which is why it has no default: 0 is a real
+        // answer here ("today only") and must not be what an empty box means.
+        { key: 'date_window_days', label: t('dateWindowDays'), type: 'number' },
       ],
+      hint: t('priorityDateHint'),
     },
     paymentMethods: {
       // Alphabetical. There is no display-order field: six payment methods do

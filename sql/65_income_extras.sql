@@ -56,6 +56,43 @@ alter table public.transactions add constraint tx_type_shape check (
 );
 
 -- ---------------------------------------------------------------------------
+--  transactions_view must be REBUILT, not merely benefit from `t.*`
+-- ---------------------------------------------------------------------------
+-- Postgres expands `*` when a view is CREATED and stores the column list. A
+-- view defined as `select t.*` therefore does NOT pick up a column added to
+-- the table afterwards — it is frozen to whatever existed at the time.
+--
+-- Without this block both new columns exist on the table, are written by the
+-- app, and come back undefined in every screen that reads them: the typed
+-- source would never display and the hide-payer flag would never take effect,
+-- with nothing failing anywhere to say so. Verified by querying
+-- information_schema after a clean load, not assumed.
+--
+-- Reproduced exactly as migration 54 left it, with nothing added: the payer
+-- mask and the private-amount mask are the two things standing between a
+-- student and figures they may not see.
+drop view if exists public.transactions_view cascade;
+create view public.transactions_view
+  with (security_invoker = true) as
+select
+  t.*,
+  case
+    when public.member_role() = 'mentor' then t.payer_name
+    when t.payer_name is not null then '***'
+    else null
+  end as payer_display,
+  case
+    when t.amounts_private and coalesce(public.member_role()::text, '') <> 'mentor'
+      then null
+    else t.amount
+  end as amount_display,
+  m.full_name as proposer_name
+from public.transactions t
+left join public.members m on m.id = t.proposed_by;
+
+grant select on public.transactions_view to authenticated;
+
+-- ---------------------------------------------------------------------------
 --  The guest view lists its columns explicitly
 -- ---------------------------------------------------------------------------
 -- transactions_view is `select t.*`, so both new columns appear there as soon

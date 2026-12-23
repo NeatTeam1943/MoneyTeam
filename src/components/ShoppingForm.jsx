@@ -58,10 +58,17 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
   const pickedLevel = levels.find((l) => l.id === f.priority_level_id) || null
   const dateLimits = dateBounds(pickedLevel)
   const earliest = earliestLabel(pickedLevel)
+  const dateMode = pickedLevel?.target_date_mode || 'optional'
+  const wantsDate = dateMode !== 'none'
   // Whether the date was touched in THIS edit. A row saved weeks ago can sit
   // outside today's window through nothing but time passing, and refusing to
   // save it would make the form unable to fix that item's name.
   const targetDateChanged = (f.target_date || '') !== (editing?.target_date || '')
+
+  // A date that was already on the row and has NOT been touched here. The
+  // floor walks forward every day, so a perfectly good date slips below it
+  // by nothing but time passing — that is not a mistake to shout about.
+  const staleNotMine = !targetDateChanged && outsideWindow(f.target_date, pickedLevel)
   const statusTargets = allowedStatusesFor({ isMentor, isFinanceLead }, editing?.status, rules)
   // Fields saved before typed fields existed have no `type` — read them as text.
   const tfields = (template?.fields || []).map((fld) => ({ ...fld, type: fld.type || 'text' }))
@@ -114,6 +121,9 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
     // A date chosen NOW must be one the priority allows. Only when it was
     // changed in this edit: an untouched date that has drifted outside the
     // window since it was saved must not block fixing the item's name.
+    if (dateMode === 'required' && !f.target_date) {
+      setErr(t('requiredField') + ': ' + t('targetDate')); return
+    }
     if (targetDateChanged && outsideWindow(f.target_date, pickedLevel)) {
       setErr(`${t('targetDateTooSoon')}${earliest ? ` (${earliest})` : ''}`); return
     }
@@ -362,7 +372,11 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
             // before snapping would have kept a date the calendar itself
             // will not offer.
             const snapped = snapToGranularity(f.target_date, nextLevel)
-            const drop = !!snapped && outsideWindow(snapped, nextLevel)
+            // A priority that takes no date drops it outright: an item moved
+            // to "להשלים" is no longer promised for any week, and keeping the
+            // old date would be a promise nobody made.
+            const takesNoDate = (nextLevel?.target_date_mode || 'optional') === 'none'
+            const drop = !!snapped && (takesNoDate || outsideWindow(snapped, nextLevel))
             setDateCleared(drop)
             setF((prev) => ({
               ...prev,
@@ -391,48 +405,60 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
             module the list uses, and a weekly pick is snapped to the week's
             Sunday here as well as in the database — so what the field shows
             after picking is what will come back from the server. */}
-        <div className="field">
-          <label>{t('targetDate')}</label>
-          {/* A calendar, not a menu of dates (issue #18). In weekly mode only
-              Sundays take a click, so a week is picked directly and nothing
-              has to be moved afterwards — the field never appears to argue
-              with the person. Everything before the priority's earliest date
-              is shown disabled rather than hidden, so it stays visible WHY
-              the first part of the month cannot be chosen. */}
-          <DateCalendar
-            value={f.target_date || ''}
-            min={dateLimits.min}
-            weekly={dateLimits.weekly}
-            onPick={(iso) => setF((prev) => ({ ...prev, target_date: iso }))} />
-          {f.target_date && dateLimits.weekly && (
-            <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 6 }}>
-              {t('weekOf')} {weekRangeLabel(f.target_date)}
-            </div>
-          )}
+        {/* A priority can declare that a date does not apply to it at
+            all, and then there is nothing to show. */}
+        {wantsDate && (
+          <div className="field">
+            <label>{t('targetDate')}</label>
+            {/* A calendar, not a menu of dates (issue #18). In weekly mode only
+                Sundays take a click, so a week is picked directly and nothing
+                has to be moved afterwards — the field never appears to argue
+                with the person. Everything before the priority's earliest date
+                is shown disabled rather than hidden, so it stays visible WHY
+                the first part of the month cannot be chosen. */}
+            <DateCalendar
+              value={f.target_date || ''}
+              min={dateLimits.min}
+              weekly={dateLimits.weekly}
+              onPick={(iso) => setF((prev) => ({ ...prev, target_date: iso }))} />
+            {f.target_date && dateLimits.weekly && (
+              <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 6 }}>
+                {t('weekOf')} {weekRangeLabel(f.target_date)}
+              </div>
+            )}
 
-          {/* What the priority actually allows, said plainly rather than left
-              to be discovered by a date being refused. */}
-          {pickedLevel && (
-            <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 4 }}>
-              {earliest
-                ? `${t('earliestDate')}: ${earliest}`
-                : t('anyDateFromToday')}
-            </div>
-          )}
-          {dateCleared && !f.target_date && (
-            <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 4 }}>
-              {t('targetDateCleared')}
-            </div>
-          )}
-          {/* A warning, not a block. A date saved weeks ago can fall outside
-              today's window through nothing but time passing, and refusing to
-              save would make such a row uneditable. */}
-          {outsideWindow(f.target_date, pickedLevel) && (
-            <div style={{ fontSize: 12, color: 'var(--danger)', marginTop: 4 }}>
-              {t('targetDateTooSoon')}
-            </div>
-          )}
-        </div>
+            {/* What the priority actually allows, said plainly rather than left
+                to be discovered by a date being refused. */}
+            {pickedLevel && (
+              <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 4 }}>
+                {earliest
+                  ? `${t('earliestDate')}: ${earliest}`
+                  : t('anyDateFromToday')}
+              </div>
+            )}
+            {dateCleared && !f.target_date && (
+              <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 4 }}>
+                {t('targetDateCleared')}
+              </div>
+            )}
+            {/* Red only for a date chosen in THIS edit. The floor walks
+                forward every day, so a date set on Monday is below it by
+                Thursday without anyone doing anything wrong — colouring that
+                red turns opening an old item to fix its name into being told
+                off. It is still worth saying, quietly, because the date is no
+                longer achievable; saving is never blocked either way. */}
+            {targetDateChanged && outsideWindow(f.target_date, pickedLevel) && (
+              <div style={{ fontSize: 12, color: 'var(--danger)', marginTop: 4 }}>
+                {t('targetDateTooSoon')}
+              </div>
+            )}
+            {staleNotMine && (
+              <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 4 }}>
+                {t('targetDatePassedLead')}
+              </div>
+            )}
+          </div>
+        )}
         {statusTargets.length > 0 && (
           <div className="field">
             <label>{t('status')}</label>

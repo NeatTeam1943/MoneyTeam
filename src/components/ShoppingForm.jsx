@@ -10,7 +10,7 @@ import Modal from './Modal'
 import { catLabel } from '../context/LookupsContext'
 import { TeamScopePicker } from './TeamScope'
 import { SHOPPING_STATUS, allowedStatusesFor, statusChangeNeedsReason } from '../domain/constants'
-import { dateBounds, snapToGranularity, outsideWindow } from '../domain/targetDate'
+import { dateBounds, snapToGranularity, outsideWindow, weekOptions, weekRangeLabel, dayOptions, rangeLabel } from '../domain/targetDate'
 import ReasonPrompt from './ReasonPrompt'
 
 export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsActive, levels, templates = [], onClose, onSaved }) {
@@ -55,6 +55,18 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
   // The priority currently chosen decides how the target date is picked.
   const pickedLevel = levels.find((l) => l.id === f.priority_level_id) || null
   const dateLimits = dateBounds(pickedLevel)
+  const weekChoices = weekOptions(pickedLevel)
+  const dayChoices = dayOptions(pickedLevel)
+  const allowedRange = rangeLabel(pickedLevel)
+  const dayLabel = (iso) => {
+    const d = new Date(`${iso}T00:00:00`)
+    const names = [t('sun'), t('mon'), t('tue'), t('wed'), t('thu'), t('fri'), t('sat')]
+    return `${names[d.getDay()]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`
+  }
+  // Whether the date was touched in THIS edit. A row saved weeks ago can sit
+  // outside today's window through nothing but time passing, and refusing to
+  // save it would make the form unable to fix that item's name.
+  const targetDateChanged = (f.target_date || '') !== (editing?.target_date || '')
   const statusTargets = allowedStatusesFor({ isMentor, isFinanceLead }, editing?.status, rules)
   // Fields saved before typed fields existed have no `type` — read them as text.
   const tfields = (template?.fields || []).map((fld) => ({ ...fld, type: fld.type || 'text' }))
@@ -103,6 +115,12 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
     // holds for the moment before the lookups have loaded.
     if (levels.length && !f.priority_level_id) {
       setErr(t('requiredField') + ': ' + t('priority')); return
+    }
+    // A date chosen NOW must be one the priority allows. Only when it was
+    // changed in this edit: an untouched date that has drifted outside the
+    // window since it was saved must not block fixing the item's name.
+    if (targetDateChanged && outsideWindow(f.target_date, pickedLevel)) {
+      setErr(`${t('targetDateOutOfRange')}${allowedRange ? ` (${allowedRange})` : ''}`); return
     }
     // required template fields
     for (const fld of tfields) {
@@ -349,14 +367,59 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
             after picking is what will come back from the server. */}
         <div className="field">
           <label>{t('targetDate')}</label>
-          <input type="date" value={f.target_date || ''}
-            min={dateLimits.min} max={dateLimits.max || undefined}
-            onChange={(e) => setF((prev) => ({
-              ...prev, target_date: snapToGranularity(e.target.value, pickedLevel),
-            }))} />
-          {f.target_date && dateLimits.weekly && (
+          {dateLimits.weekly ? (
+            /* A list of weeks, not a day calendar. The calendar invited a
+               day and then moved it to the Sunday, which read as the field
+               correcting the person rather than as "this priority is chosen
+               by week". type="week" is no good either: its weeks are ISO and
+               start on Monday, so they would be a day off at both ends. */
+            <select value={f.target_date || ''}
+              onChange={(e) => setF((prev) => ({ ...prev, target_date: e.target.value }))}>
+              <option value="">—</option>
+              {weekChoices.map((w) => (
+                <option key={w} value={w}>{t('weekOf')} {weekRangeLabel(w)}</option>
+              ))}
+              {/* A date already on the row that is not one of the offered
+                  weeks — saved before the window moved, or before this
+                  priority became weekly — stays selectable so opening the
+                  form does not silently clear it. */}
+              {f.target_date && !weekChoices.includes(f.target_date) && (
+                <option value={f.target_date}>
+                  {t('weekOf')} {weekRangeLabel(f.target_date)}
+                </option>
+              )}
+            </select>
+          ) : dayChoices.length ? (
+            /* A list, for the same reason as the weeks: min/max on a date
+               input is advisory. The native picker on Android offers a
+               keyboard entry that walks straight past both, which is how a
+               date weeks outside the window got chosen and then flagged in
+               red. Offering only the allowed days removes the question. */
+            <select value={f.target_date || ''}
+              onChange={(e) => setF((prev) => ({ ...prev, target_date: e.target.value }))}>
+              <option value="">—</option>
+              {dayChoices.map((d) => <option key={d} value={d}>{dayLabel(d)}</option>)}
+              {f.target_date && !dayChoices.includes(f.target_date) && (
+                <option value={f.target_date}>{dayLabel(f.target_date)}</option>
+              )}
+            </select>
+          ) : (
+            /* No window, or one too wide to list: a calendar is the right
+               control and there is nothing to restrict it to. */
+            <input type="date" value={f.target_date || ''}
+              min={dateLimits.min} max={dateLimits.max || undefined}
+              onChange={(e) => setF((prev) => ({
+                ...prev, target_date: snapToGranularity(e.target.value, pickedLevel),
+              }))} />
+          )}
+
+          {/* What the priority actually allows, said plainly rather than left
+              to be discovered by a date being refused. */}
+          {pickedLevel && (
             <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 4 }}>
-              {t('weekOf')} {f.target_date}
+              {allowedRange
+                ? `${t('allowedRange')}: ${allowedRange}`
+                : t('noDateLimit')}
             </div>
           )}
           {/* A warning, not a block. A date saved weeks ago can fall outside

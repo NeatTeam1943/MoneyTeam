@@ -22,7 +22,7 @@ import DetailPanel from '../components/DetailPanel'
 import { filterRows, sortRows, currentNoteFor } from '../domain/shopping'
 import { splitByExclusivity } from '../lib/teamScope'
 import { SHOPPING_STATUS, allowedStatusesFor, defaultShoppingStatuses, statusChangeNeedsReason } from '../domain/constants'
-import { isoDate } from '../domain/targetDate'
+import { isoDate, isOverdue, weekRangeLabel } from '../domain/targetDate'
 import ReasonPrompt from '../components/ReasonPrompt'
 
 // Axis labels and grid lines follow the theme too: #4c5570 on a dark panel is
@@ -901,8 +901,14 @@ export default function Shopping() {
                         target that has gone by is the thing worth seeing. */}
                     <td style={{ whiteSpace: 'nowrap' }}>
                       {r.target_date ? (
-                        <span style={r.target_date < todayIso ? { color: 'var(--danger)' } : undefined}>
-                          {lvl?.date_granularity === 'week' ? `${t('weekOf')} ` : ''}{r.target_date}
+                        <span style={isOverdue(r.target_date, lvl, todayIso) ? { color: 'var(--danger)' } : undefined}>
+                          {/* A span, not a bare Sunday. "שבוע של 2026-12-20"
+                              reads as one specific day; the range says what
+                              is actually being promised, and matches the
+                              wording of the picker in the form. */}
+                          {lvl?.date_granularity === 'week'
+                            ? weekRangeLabel(r.target_date)
+                            : r.target_date}
                         </span>
                       ) : '—'}
                     </td>

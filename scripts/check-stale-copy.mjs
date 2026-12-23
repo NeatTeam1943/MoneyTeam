@@ -442,6 +442,10 @@ const WITHHELD = new Set([
   'receipt_url', 'receipt_urls',
   'approval', 'proposed_by', 'decided_by', 'decided_at', 'decision_note',
   'created_at', 'created_by', 'updated_at',
+  // Only controls whether payer_name is displayed, and payer_name is itself
+  // withheld above — a guest has nothing for this flag to act on, so adding
+  // it to their view would widen what they can read for no benefit.
+  'hide_payer',
 ])
 
 // Columns of public.transactions, read out of the migrations themselves.

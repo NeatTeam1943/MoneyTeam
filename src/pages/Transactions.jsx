@@ -273,7 +273,9 @@ export default function Transactions() {
     accountName: lk.accountName[r.account_id] || '',
     toAccountName: lk.accountName[r.to_account_id] || '',
     categoryName: lk.categoryName[r.category_id] || '',
-    sourceName: lk.sourceName[r.income_source_id] || '',
+    // A source typed by hand instead of chosen (issue #10). Falls back
+    // rather than replacing, so a row with a real source is unaffected.
+    sourceName: lk.sourceName[r.income_source_id] || r.income_source_other || '',
     budgetName: (() => {
       const ls = txLines[r.id] || []
       if (ls.length === 0) return ''
@@ -617,7 +619,7 @@ export default function Transactions() {
                     {r.description || r.vendor || '—'}
                   </button>
                 </td>
-                {!isParent && <td style={{ color: 'var(--text-dim)' }}>{r.payer_display || '—'}</td>}
+                {!isParent && <td style={{ color: 'var(--text-dim)' }}>{(r.hide_payer ? '' : r.payer_display) || '—'}</td>}
                 {!isParent && (
                   <td>
                     {(() => {
@@ -722,7 +724,7 @@ export default function Transactions() {
                as "the feature is missing" rather than "nothing was filled
                in". An em dash says which. */
             { label: t('paymentMethod'), value: paymentMethodsOf(detail) || '—' },
-            !isParent && { label: t('payer'), value: detail.payer_display },
+            !isParent && !detail.hide_payer && { label: t('payer'), value: detail.payer_display },
             { label: t('notes'), value: detail.notes, style: { whiteSpace: 'pre-wrap' } },
           ]}
           footer={(txLines[detail.id] || []).length > 1 && (

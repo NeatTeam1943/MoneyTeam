@@ -108,3 +108,17 @@ export function weekRangeLabel(sundayIso) {
   const dm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
   return `${dm(sundayIso)} – ${dm(end)}`
 }
+
+/**
+ * Has the target passed?
+ *
+ * For a weekly priority the stored date is the week's SUNDAY, so comparing it
+ * to today marks the whole of the current week as late from Monday morning —
+ * an item due "the week of 20/12" turned red on 21/12 with five days still to
+ * run. What has to pass is the END of the week, not its start.
+ */
+export function isOverdue(iso, level, today = isoDate(new Date())) {
+  if (!iso) return false
+  const end = level?.date_granularity === 'week' ? addDays(weekStart(iso), 6) : iso
+  return end < today
+}

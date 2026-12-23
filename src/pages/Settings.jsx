@@ -153,11 +153,15 @@ export default function Settings() {
         // How a target date is CHOSEN for an item at this priority (issue
         // #11). An urgent level is picked to the day and only days out; a
         // routine one is picked by week and may be weeks away.
+        { key: 'target_date_mode', label: t('targetDateMode'), type: 'select', default: 'optional',
+          options: [{ value: 'none', label: t('dateModeNone') },
+                    { value: 'optional', label: t('dateModeOptional') },
+                    { value: 'required', label: t('dateModeRequired') }] },
         { key: 'date_granularity', label: t('dateGranularity'), type: 'select', default: 'day',
           options: [{ value: 'day', label: t('byDay') }, { value: 'week', label: t('byWeek') }] },
         // Blank means no limit, which is why it has no default: 0 is a real
         // answer here ("today only") and must not be what an empty box means.
-        { key: 'date_window_days', label: t('dateWindowDays'), type: 'number' },
+        { key: 'date_lead_days', label: t('dateLeadDays'), type: 'number' },
         { key: 'is_active', label: t('active'), type: 'checkbox', default: true },
       ],
       hint: t('priorityDateHint'),

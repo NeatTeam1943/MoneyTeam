@@ -157,7 +157,7 @@ export default function Settings() {
           options: [{ value: 'day', label: t('byDay') }, { value: 'week', label: t('byWeek') }] },
         // Blank means no limit, which is why it has no default: 0 is a real
         // answer here ("today only") and must not be what an empty box means.
-        { key: 'date_window_days', label: t('dateWindowDays'), type: 'number' },
+        { key: 'date_lead_days', label: t('dateLeadDays'), type: 'number' },
         { key: 'is_active', label: t('active'), type: 'checkbox', default: true },
       ],
       hint: t('priorityDateHint'),

@@ -34,75 +34,53 @@ export const addDays = (iso, n) => {
 }
 
 /**
- * The picker's bounds for a priority, and whether it picks weeks.
+ * The earliest date this priority may be given, and whether it picks weeks.
  *
- * `max` is null when the priority sets no window — an unset window is "no
- * limit", which is why 0 cannot be the default: 0 means "today only" and is
- * a real answer someone may want.
+ * date_lead_days is how long it takes to actually get the thing, so it sets
+ * the FLOOR: a priority of 3 days cannot be asked for sooner than three days
+ * out. It was read as a ceiling — how far ahead you may pick — which let a
+ * priority set to 60 days be asked for this week, the opposite of what the
+ * number means (issue #18).
  *
- * With a weekly priority the bounds are widened to whole weeks: `min` drops
- * to the Sunday of this week so the current week can be chosen at all, and `max`
- * rises to the Saturday of the last week the window reaches, so the final
- * week is not half-offered.
+ * There is no ceiling. A team may want something next season, and nothing
+ * about a lead time says otherwise.
+ *
+ * With a weekly priority the floor moves to the start of the week the
+ * earliest date falls in: asking for "the week of 20/12" when the earliest
+ * possible day is the 26th is still satisfiable, on that week's last day.
  */
 export function dateBounds(level, today = isoDate(new Date())) {
   const weekly = level?.date_granularity === 'week'
-  const window = level?.date_window_days
-  const hasWindow = window !== null && window !== undefined && window !== ''
-  let min = today
-  let max = hasWindow ? addDays(today, Number(window)) : null
-  if (weekly) {
-    min = weekStart(today)
-    if (max) max = addDays(weekStart(max), 6)
-  }
-  return { min, max, weekly }
+  const lead = level?.date_lead_days
+  const hasLead = lead !== null && lead !== undefined && lead !== ''
+  let min = hasLead ? addDays(today, Number(lead)) : today
+  if (weekly) min = weekStart(min)
+  return { min, max: null, weekly }
 }
 
 /** The value to store for what the person picked. */
 export const snapToGranularity = (iso, level) =>
   (level?.date_granularity === 'week' ? weekStart(iso) : iso)
 
-/** True when a date sits outside what this priority allows to be picked
- *  TODAY. Used to warn, never to block: a date saved last month can fall
- *  outside today's window through nothing but the passage of time, and the
- *  database deliberately does not enforce the window for that reason. */
+/** True when a date is earlier than this priority can deliver. Used to warn
+ *  and to refuse a NEW choice, never to freeze a row that was saved before
+ *  the floor moved past it — the floor walks forward every day. */
 export function outsideWindow(iso, level, today = isoDate(new Date())) {
   if (!iso || !level) return false
-  const { min, max } = dateBounds(level, today)
-  if (iso < min) return true
-  return !!max && iso > max
+  return iso < dateBounds(level, today).min
 }
 
-/**
- * The weeks a weekly priority may be given, each as its Sunday.
- *
- * A weekly priority used to be offered as an ordinary date input: a day
- * calendar, on which someone picked a Wednesday and watched it jump to the
- * Sunday afterwards. The control said "pick a day" and the system meant
- * "pick a week", and the snap looked like the field correcting them.
- *
- * `<input type="week">` is not the answer either — its weeks are ISO, which
- * start on MONDAY, so week 3 would run Mon–Sun while everything else here
- * runs Sun–Sat. The two would disagree by a day at both ends.
- *
- * Returns [] for a daily priority, so the caller renders a date input.
- */
-export function weekOptions(level, today = isoDate(new Date()), cap = 52) {
-  const { min, max, weekly } = dateBounds(level, today)
-  if (!weekly) return []
-  const out = []
-  let cur = weekStart(min)
-  // No window means no limit, which still cannot mean an endless list.
-  const last = max ? weekStart(max) : addDays(weekStart(min), 7 * (cap - 1))
-  while (cur <= last && out.length < cap) {
-    out.push(cur)
-    cur = addDays(cur, 7)
-  }
-  return out
+/** "26/12/2026", the earliest this priority can be asked for, or null when
+ *  it sets no lead time and anything from today is fine. */
+export function earliestLabel(level, today = isoDate(new Date())) {
+  const lead = level?.date_lead_days
+  if (lead === null || lead === undefined || lead === '' || Number(lead) === 0) return null
+  const { min } = dateBounds(level, today)
+  return `${min.slice(8, 10)}/${min.slice(5, 7)}/${min.slice(0, 4)}`
 }
 
 /** "03/01 – 09/01": the Sunday that starts a week and the Saturday that ends
- *  it, so what is being chosen is a span and not a single day. */
+ *  it, so what is being chosen reads as a span and not a single day. */
 export function weekRangeLabel(sundayIso) {
   const end = addDays(sundayIso, 6)
   const dm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
@@ -112,48 +90,13 @@ export function weekRangeLabel(sundayIso) {
 /**
  * Has the target passed?
  *
- * For a weekly priority the stored date is the week's SUNDAY, so comparing it
- * to today marks the whole of the current week as late from Monday morning —
- * an item due "the week of 20/12" turned red on 21/12 with five days still to
- * run. What has to pass is the END of the week, not its start.
+ * For a weekly priority the stored date is the week's SUNDAY, so comparing
+ * it to today marks the whole of the current week as late from Monday
+ * morning — an item due "the week of 20/12" turning red on the 21st with
+ * five days still to run. What has to pass is the END of the week.
  */
 export function isOverdue(iso, level, today = isoDate(new Date())) {
   if (!iso) return false
   const end = level?.date_granularity === 'week' ? addDays(weekStart(iso), 6) : iso
   return end < today
-}
-
-/** Beyond this many days a list stops being a control and becomes a wall of
- *  options; the calendar is better for a window that wide. */
-export const DAY_LIST_CAP = 60
-
-/**
- * The days a daily priority may be given.
- *
- * A date input with min/max is advisory, not binding: the native picker on
- * Android offers a keyboard entry that walks straight past both, which is how
- * a date three weeks outside the window got chosen and then flagged in red.
- * Offering only the allowed days removes the question.
- *
- * Returns [] when there is no window (nothing to restrict) or when the window
- * is too wide to list, and the caller falls back to a date input.
- */
-export function dayOptions(level, today = isoDate(new Date())) {
-  const { min, max, weekly } = dateBounds(level, today)
-  if (weekly || !max) return []
-  const out = []
-  let cur = min
-  while (cur <= max && out.length <= DAY_LIST_CAP) {
-    out.push(cur)
-    cur = addDays(cur, 1)
-  }
-  return out.length > DAY_LIST_CAP ? [] : out
-}
-
-/** "23/12/2026 – 27/12/2026", or null when the priority sets no window. */
-export function rangeLabel(level, today = isoDate(new Date())) {
-  const { min, max } = dateBounds(level, today)
-  if (!max) return null
-  const dmy = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`
-  return `${dmy(min)} – ${dmy(max)}`
 }

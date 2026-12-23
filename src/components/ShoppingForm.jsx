@@ -10,7 +10,8 @@ import Modal from './Modal'
 import { catLabel } from '../context/LookupsContext'
 import { TeamScopePicker } from './TeamScope'
 import { SHOPPING_STATUS, allowedStatusesFor, statusChangeNeedsReason } from '../domain/constants'
-import { dateBounds, snapToGranularity, outsideWindow, weekOptions, weekRangeLabel, dayOptions, rangeLabel } from '../domain/targetDate'
+import { dateBounds, outsideWindow, weekRangeLabel, earliestLabel, snapToGranularity } from '../domain/targetDate'
+import DateCalendar from './DateCalendar'
 import ReasonPrompt from './ReasonPrompt'
 
 export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsActive, levels, templates = [], onClose, onSaved }) {
@@ -56,14 +57,7 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
   // The priority currently chosen decides how the target date is picked.
   const pickedLevel = levels.find((l) => l.id === f.priority_level_id) || null
   const dateLimits = dateBounds(pickedLevel)
-  const weekChoices = weekOptions(pickedLevel)
-  const dayChoices = dayOptions(pickedLevel)
-  const allowedRange = rangeLabel(pickedLevel)
-  const dayLabel = (iso) => {
-    const d = new Date(`${iso}T00:00:00`)
-    const names = [t('sun'), t('mon'), t('tue'), t('wed'), t('thu'), t('fri'), t('sat')]
-    return `${names[d.getDay()]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`
-  }
+  const earliest = earliestLabel(pickedLevel)
   // Whether the date was touched in THIS edit. A row saved weeks ago can sit
   // outside today's window through nothing but time passing, and refusing to
   // save it would make the form unable to fix that item's name.
@@ -121,7 +115,7 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
     // changed in this edit: an untouched date that has drifted outside the
     // window since it was saved must not block fixing the item's name.
     if (targetDateChanged && outsideWindow(f.target_date, pickedLevel)) {
-      setErr(`${t('targetDateOutOfRange')}${allowedRange ? ` (${allowedRange})` : ''}`); return
+      setErr(`${t('targetDateTooSoon')}${earliest ? ` (${earliest})` : ''}`); return
     }
     // required template fields
     for (const fld of tfields) {
@@ -362,12 +356,18 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
           <select value={f.priority_level_id} onChange={(e) => {
             const nextId = e.target.value
             const nextLevel = levels.find((l) => l.id === nextId) || null
-            const drop = !!f.target_date && outsideWindow(f.target_date, nextLevel)
+            // Snap FIRST, then judge. Moving a Wednesday to its week's
+            // Sunday moves it EARLIER, so a date that cleared the new
+            // priority's floor could fall below it once snapped — checking
+            // before snapping would have kept a date the calendar itself
+            // will not offer.
+            const snapped = snapToGranularity(f.target_date, nextLevel)
+            const drop = !!snapped && outsideWindow(snapped, nextLevel)
             setDateCleared(drop)
             setF((prev) => ({
               ...prev,
               priority_level_id: nextId,
-              target_date: drop ? '' : snapToGranularity(prev.target_date, nextLevel),
+              target_date: drop ? '' : snapped,
             }))
           }}>
             <option value="">—</option>
@@ -393,59 +393,30 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
             after picking is what will come back from the server. */}
         <div className="field">
           <label>{t('targetDate')}</label>
-          {dateLimits.weekly ? (
-            /* A list of weeks, not a day calendar. The calendar invited a
-               day and then moved it to the Sunday, which read as the field
-               correcting the person rather than as "this priority is chosen
-               by week". type="week" is no good either: its weeks are ISO and
-               start on Monday, so they would be a day off at both ends. */
-            <select value={f.target_date || ''}
-              onChange={(e) => setF((prev) => ({ ...prev, target_date: e.target.value }))}>
-              <option value="">—</option>
-              {weekChoices.map((w) => (
-                <option key={w} value={w}>{t('weekOf')} {weekRangeLabel(w)}</option>
-              ))}
-              {/* A date already on the row that is not one of the offered
-                  weeks — saved before the window moved, or before this
-                  priority became weekly — stays selectable so opening the
-                  form does not silently clear it. */}
-              {f.target_date && !weekChoices.includes(f.target_date) && (
-                <option value={f.target_date}>
-                  {t('weekOf')} {weekRangeLabel(f.target_date)}
-                </option>
-              )}
-            </select>
-          ) : dayChoices.length ? (
-            /* A list, for the same reason as the weeks: min/max on a date
-               input is advisory. The native picker on Android offers a
-               keyboard entry that walks straight past both, which is how a
-               date weeks outside the window got chosen and then flagged in
-               red. Offering only the allowed days removes the question. */
-            <select value={f.target_date || ''}
-              onChange={(e) => setF((prev) => ({ ...prev, target_date: e.target.value }))}>
-              <option value="">—</option>
-              {dayChoices.map((d) => <option key={d} value={d}>{dayLabel(d)}</option>)}
-              {f.target_date && !dayChoices.includes(f.target_date) && (
-                <option value={f.target_date}>{dayLabel(f.target_date)}</option>
-              )}
-            </select>
-          ) : (
-            /* No window, or one too wide to list: a calendar is the right
-               control and there is nothing to restrict it to. */
-            <input type="date" value={f.target_date || ''}
-              min={dateLimits.min} max={dateLimits.max || undefined}
-              onChange={(e) => setF((prev) => ({
-                ...prev, target_date: snapToGranularity(e.target.value, pickedLevel),
-              }))} />
+          {/* A calendar, not a menu of dates (issue #18). In weekly mode only
+              Sundays take a click, so a week is picked directly and nothing
+              has to be moved afterwards — the field never appears to argue
+              with the person. Everything before the priority's earliest date
+              is shown disabled rather than hidden, so it stays visible WHY
+              the first part of the month cannot be chosen. */}
+          <DateCalendar
+            value={f.target_date || ''}
+            min={dateLimits.min}
+            weekly={dateLimits.weekly}
+            onPick={(iso) => setF((prev) => ({ ...prev, target_date: iso }))} />
+          {f.target_date && dateLimits.weekly && (
+            <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 6 }}>
+              {t('weekOf')} {weekRangeLabel(f.target_date)}
+            </div>
           )}
 
           {/* What the priority actually allows, said plainly rather than left
               to be discovered by a date being refused. */}
           {pickedLevel && (
             <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 4 }}>
-              {allowedRange
-                ? `${t('allowedRange')}: ${allowedRange}`
-                : t('noDateLimit')}
+              {earliest
+                ? `${t('earliestDate')}: ${earliest}`
+                : t('anyDateFromToday')}
             </div>
           )}
           {dateCleared && !f.target_date && (
@@ -458,7 +429,7 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
               save would make such a row uneditable. */}
           {outsideWindow(f.target_date, pickedLevel) && (
             <div style={{ fontSize: 12, color: 'var(--danger)', marginTop: 4 }}>
-              {t('targetDateOutOfRange')}
+              {t('targetDateTooSoon')}
             </div>
           )}
         </div>

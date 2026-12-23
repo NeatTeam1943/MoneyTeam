@@ -514,6 +514,46 @@ for (const view of [...queried].sort()) {
   }
 }
 
-bad += inlineSize + lockLeak + unguardedPayer + unbranched + bareUid + statusCopy + undef + ruleDrift + handlerArgs + calledMaps + missingCols
+// --- a status name must come from the team's table, not from t() ----------
+// The statuses are editable (migration 63), so only the eight that ship with
+// the app have translation keys. t(someStatus) therefore WORKS on every
+// built-in status and silently prints the raw key for every status the team
+// adds — the failure only shows up on data no fixture has. Issue #12.
+//
+// Both forms matter. The obvious one is t(row.status). The one that actually
+// shipped was t(s), inside a .map() over a list of statuses, where nothing
+// about the name `s` says what it holds — so the variable name cannot be
+// what this looks for. Instead, any t() on a short identifier is flagged
+// when the code just before it is iterating statuses.
+//
+// lk.statusLabel() falls back to t() for the built-ins, so there is no case
+// left where calling t() on a status is the right thing to do.
+const STATUS_CONTEXT = /\b(targets|bulkTargets|statusTargets|selectable|statuses|\.status)\b/
+let statusViaT = 0
+const flagStatusT = (f, text, index, snippet) => {
+  const line = text.slice(0, index).split('\n').length
+  statusViaT++
+  console.log(`  STATUS NAME FROM t(): ${f}:${line}  ${snippet}`)
+  console.log('         prints the raw key for any status the team added themselves.')
+  console.log('         Use lk.statusLabel(...) — it falls back to t() for the built-ins.')
+}
+
+for (const f of walk('src')) {
+  // The fallback to t() legitimately lives in statusLabel itself.
+  if (f === 'src/context/LookupsContext.jsx') continue
+  const text = src(f)
+
+  // t(row.status) / t(status)
+  for (const m of text.matchAll(/\bt\(\s*(?:[A-Za-z_$][\w$]*\.)?status\b\s*(?:\|\|[^)]*)?\)/g)) {
+    flagStatusT(f, text, m.index, m[0])
+  }
+  // t(s) and friends, where the surrounding code is iterating statuses.
+  for (const m of text.matchAll(/\bt\(\s*([A-Za-z_$][\w$]{0,2})\s*\)/g)) {
+    const before = text.slice(Math.max(0, m.index - 400), m.index)
+    if (STATUS_CONTEXT.test(before)) flagStatusT(f, text, m.index, m[0])
+  }
+}
+
+bad += inlineSize + lockLeak + unguardedPayer + unbranched + bareUid + statusCopy + undef + ruleDrift + handlerArgs + calledMaps + missingCols + statusViaT
 console.log(bad ? `\n  ${bad} problem(s)` : '  no stale strings')
 process.exit(bad ? 1 : 0)

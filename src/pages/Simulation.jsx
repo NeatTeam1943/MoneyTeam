@@ -248,7 +248,35 @@ export default function Simulation() {
 
   const pickAll = () => setPicked(new Set(priced.map((r) => r.id)))
   const pickNone = () => setPicked(new Set())
-  const pickByLevel = (levelId) => setPicked(new Set(priced.filter((r) => r.priority_level_id === levelId).map((r) => r.id)))
+  /**
+   * Add or remove a whole priority, without disturbing the rest.
+   *
+   * This used to REPLACE the selection outright, so picking a second
+   * priority silently cleared the first — there was no way to simulate
+   * "everything critical plus everything high", which is the ordinary
+   * question this screen exists to answer.
+   *
+   * Clicking a level that is already fully picked removes it again, so the
+   * buttons behave like the toggles they look like.
+   */
+  const idsAtLevel = (levelId) =>
+    priced.filter((r) => r.priority_level_id === levelId).map((r) => r.id)
+
+  const levelFullyPicked = (levelId) => {
+    const ids = idsAtLevel(levelId)
+    return ids.length > 0 && ids.every((id) => picked.has(id))
+  }
+
+  const pickByLevel = (levelId) => setPicked((s) => {
+    const n = new Set(s)
+    const ids = idsAtLevel(levelId)
+    // Nothing at this level is pickable (all unpriced, or none exist):
+    // leave the selection alone rather than appearing to do something.
+    if (!ids.length) return n
+    if (ids.every((id) => n.has(id))) ids.forEach((id) => n.delete(id))
+    else ids.forEach((id) => n.add(id))
+    return n
+  })
 
   // ---- projected account balances -----------------------------------------
   const projectedAccounts = useMemo(() => projectAccounts({
@@ -615,9 +643,20 @@ export default function Simulation() {
         <button className="btn btn-sm" onClick={() => window.print()}>{t('shareAsPdf')}</button>
         <button className="btn btn-sm" onClick={pickAll}>{t('selectAll')}</button>
         <button className="btn btn-sm" onClick={pickNone}>{t('selectNone')}</button>
-        {lk.levels.map((l) => (
-          <button key={l.id} className="btn btn-sm" onClick={() => pickByLevel(l.id)}>{l.name}</button>
-        ))}
+        {/* Active state: with the buttons able to combine, "which priorities
+            am I looking at" is no longer answerable from the table alone. */}
+        {lk.levels.map((l) => {
+          const on = levelFullyPicked(l.id)
+          const n = idsAtLevel(l.id).length
+          return (
+            <button key={l.id} className={'btn btn-sm' + (on ? ' btn-primary' : '')}
+              aria-pressed={on} disabled={!n}
+              title={n ? undefined : t('noRows')}
+              onClick={() => pickByLevel(l.id)}>
+              {l.name}{n ? ` (${n})` : ''}
+            </button>
+          )
+        })}
       </div>
 
       <div className="panel table-wrap">

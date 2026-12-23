@@ -48,7 +48,8 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
   // Which statuses this person may set here. On a NEW row there is no current
   // status to be locked by, so the row's status is the one being created.
   // The team's own lifecycle (migration 63), not a list compiled in here.
-  const rules = useLookups().statusRules
+  const lk = useLookups()
+  const rules = lk.statusRules
   const statusTargets = allowedStatusesFor({ isMentor, isFinanceLead }, editing?.status, rules)
   // Fields saved before typed fields existed have no `type` — read them as text.
   const tfields = (template?.fields || []).map((fld) => ({ ...fld, type: fld.type || 'text' }))
@@ -337,7 +338,7 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
             <label>{t('status')}</label>
             <select value={f.status} onChange={set('status')}>
               {[...new Set([f.status, ...statusTargets])].map((s) => (
-                <option key={s} value={s} disabled={!statusTargets.includes(s)}>{t(s)}</option>
+                <option key={s} value={s} disabled={!statusTargets.includes(s)}>{lk.statusLabel(s)}</option>
               ))}
             </select>
           </div>

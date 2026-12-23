@@ -2,6 +2,8 @@ import { createContext, useContext, useEffect, useState, useCallback, useMemo, u
 import { statusRules } from '../domain/constants'
 import { supabase } from '../lib/supabase'
 import { useAuth } from './AuthContext'
+// Safe: main.jsx mounts I18nProvider outside LookupsProvider.
+import { useI18n } from '../lib/i18n'
 
 const LookupsContext = createContext(null)
 
@@ -54,6 +56,7 @@ function buildDescendants(cats) {
 // downstream useMemos (new identities each time) and made the UI feel laggy.
 export function LookupsProvider({ children }) {
   const { session, isParent } = useAuth()
+  const { t } = useI18n()
   const [data, setData] = useState({ accounts: [], categories: [], sources: [], levels: [], vendors: [], templates: [], paymentMethods: [], statuses: [] })
   const [loading, setLoading] = useState(true)
   const loadedFor = useRef(null)
@@ -121,6 +124,24 @@ export function LookupsProvider({ children }) {
         }
       },
       /**
+       * What to CALL a status on screen.
+       *
+       * The team's own wording first, then the app's translation for the
+       * eight that ship with it, and only then the raw key.
+       *
+       * This lived as a private helper in Shopping.jsx, so every other place
+       * that needed a status name reached for t(status) instead. That works
+       * for the built-in eight, which have translation keys — and silently
+       * prints the raw key for any status the team adds themselves, which is
+       * the whole point of the statuses being editable. The name belongs
+       * wherever the statuses are loaded, not in one page that happened to
+       * need it first.
+       */
+      statusLabel: (status) => {
+        const row = statuses.find((d) => d.key === status)
+        return row?.label || t(status)
+      },
+      /**
        * The lifecycle's rules, as sets the app can ask.
        *
        * Derived from the table, falling back to the hard-coded answers while
@@ -142,7 +163,7 @@ export function LookupsProvider({ children }) {
       levelName: nameMap(levels),
       catLabel,
     }
-  }, [data, loading, load])
+  }, [data, loading, load, t])
 
   return <LookupsContext.Provider value={value}>{children}</LookupsContext.Provider>
 }

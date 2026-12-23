@@ -126,7 +126,7 @@ export default function Shopping() {
    * both languages keep working and a fresh database looks exactly as it did
    * before any of this was editable.
    */
-  const statusLabel = (status) => lk.statusStyle(status).label || t(status)
+  const statusLabel = (status) => lk.statusLabel(status)
   /**
    * The row's own background, from the status colour.
    *
@@ -288,7 +288,7 @@ export default function Shopping() {
     priorityName: lk.levelName[r.priority_level_id] || '',
     // So free-text search can match "אושר" or "ממתין", which are on screen
     // but were not in any searchable field.
-    statusLabel: t(r.status),
+    statusLabel: lk.statusLabel(r.status),
     // Who to ask about this row. Searchable too, so "who asked for this"
     // is answered from the same box as everything else.
     ownerName: memberName[r.created_by] || '',
@@ -378,7 +378,7 @@ export default function Shopping() {
 
   const byStatus = useMemo(() => {
     const m = {}
-    for (const r of enriched) { const k = t(r.status); m[k] = (m[k] || 0) + lineTotal(r) }
+    for (const r of enriched) { const k = lk.statusLabel(r.status); m[k] = (m[k] || 0) + lineTotal(r) }
     return Object.entries(m).map(([name, value]) => ({ name, value }))
   }, [enriched, t])
 
@@ -477,7 +477,7 @@ export default function Shopping() {
     const row = enriched.find((r) => r.id === id)
     return change({
       field: 'status', ids: [id], from: row?.status, to: status,
-      what: `${row?.name || ''} · ${t(row?.status || '')} ← ${t(status)}`,
+      what: `${row?.name || ''} · ${lk.statusLabel(row?.status || '')} ← ${lk.statusLabel(status)}`,
       needsReason: statusChangeNeedsReason(row?.status, status, rules),
     })
   }
@@ -525,10 +525,10 @@ export default function Shopping() {
     // rows. They can be in different statuses, and asking once for the whole
     // batch is the point of a bulk action.
     const needsReason = bulkSettable.some((r) => statusChangeNeedsReason(r.status, status, rules))
-    if (!needsReason && !confirm(t('confirmBulkStatus').replace('{n}', ids.length).replace('{s}', t(status)))) return
+    if (!needsReason && !confirm(t('confirmBulkStatus').replace('{n}', ids.length).replace('{s}', lk.statusLabel(status)))) return
     await change({
       field: 'status', ids, from: null, to: status,
-      what: `${t('status')} ← ${t(status)}`, needsReason,
+      what: `${t('status')} ← ${lk.statusLabel(status)}`, needsReason,
     })
     if (!needsReason) clearSelection()
   }
@@ -817,7 +817,7 @@ export default function Shopping() {
         {canChangeStatus && selectedItems.length > 0 && bulkTargets.length > 0 && (
           <select value="" onChange={(e) => { if (e.target.value) bulkStatus(e.target.value) }}>
             <option value="">{t('bulkSetStatus')} ({bulkSettable.length})</option>
-            {bulkTargets.map((st) => <option key={st} value={st}>{t(st)}</option>)}
+            {bulkTargets.map((st) => <option key={st} value={st}>{statusLabel(st)}</option>)}
           </select>
         )}
         {canChangeStatus && selectedItems.length > 0 && lk.levels.length > 0 && (
@@ -933,7 +933,7 @@ export default function Shopping() {
                                 not a permitted target, or the select would show
                                 a different status than the row actually has. */}
                             {[...new Set([r.status, ...targets])].map((s) => (
-                              <option key={s} value={s} disabled={!targets.includes(s)}>{t(s)}</option>
+                              <option key={s} value={s} disabled={!targets.includes(s)}>{statusLabel(s)}</option>
                             ))}
                           </select>
                         )
@@ -1061,7 +1061,7 @@ export default function Shopping() {
               mono: true },
             { label: t('total'), value: money(lineTotal(detail)), mono: true },
             { label: t('priority'), value: detail.priorityName },
-            { label: t('status'), value: t(detail.status) },
+            { label: t('status'), value: statusLabel(detail.status) },
             {
               label: t('links'),
               value: (() => {

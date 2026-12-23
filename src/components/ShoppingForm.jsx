@@ -52,6 +52,7 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
   // The team's own lifecycle (migration 63), not a list compiled in here.
   const lk = useLookups()
   const rules = lk.statusRules
+  const [dateCleared, setDateCleared] = useState(false)
   // The priority currently chosen decides how the target date is picked.
   const pickedLevel = levels.find((l) => l.id === f.priority_level_id) || null
   const dateLimits = dateBounds(pickedLevel)
@@ -348,7 +349,27 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
       <div className="grid-2">
         <div className="field">
           <label>{t('priority')}{levels.length ? ' *' : ''}</label>
-          <select value={f.priority_level_id} onChange={set('priority_level_id')}>
+          {/* Changing the priority re-scopes the target date, because the
+              priority is what decides which dates are legal. Set a date under
+              a priority with no window, then switch to one with a four-day
+              window, and the date was left sitting there selected, flagged in
+              red, and refused on save — a dead end the person had to notice
+              and undo themselves.
+              It is snapped to the new granularity when it still fits, and
+              cleared when it does not, with a line saying so. Cleared rather
+              than moved: picking the nearest legal week would be inventing an
+              intention nobody expressed. */}
+          <select value={f.priority_level_id} onChange={(e) => {
+            const nextId = e.target.value
+            const nextLevel = levels.find((l) => l.id === nextId) || null
+            const drop = !!f.target_date && outsideWindow(f.target_date, nextLevel)
+            setDateCleared(drop)
+            setF((prev) => ({
+              ...prev,
+              priority_level_id: nextId,
+              target_date: drop ? '' : snapToGranularity(prev.target_date, nextLevel),
+            }))
+          }}>
             <option value="">—</option>
             {levels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
           </select>
@@ -420,6 +441,11 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
               {allowedRange
                 ? `${t('allowedRange')}: ${allowedRange}`
                 : t('noDateLimit')}
+            </div>
+          )}
+          {dateCleared && !f.target_date && (
+            <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 4 }}>
+              {t('targetDateCleared')}
             </div>
           )}
           {/* A warning, not a block. A date saved weeks ago can fall outside

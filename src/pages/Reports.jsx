@@ -168,7 +168,7 @@ export default function Reports() {
     [scopedLines, budgetCat, lk.categoryName, t])
 
   const bySource = useMemo(
-    () => bySourceOf(scoped, (r) => lk.sourceName[r.income_source_id] || '—'),
+    () => bySourceOf(scoped, (r) => lk.sourceName[r.income_source_id] || r.income_source_other || '—'),
     [scoped, lk.sourceName])
 
   const byAccount = useMemo(

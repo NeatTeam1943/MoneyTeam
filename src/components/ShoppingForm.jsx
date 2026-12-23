@@ -10,6 +10,7 @@ import Modal from './Modal'
 import { catLabel } from '../context/LookupsContext'
 import { TeamScopePicker } from './TeamScope'
 import { SHOPPING_STATUS, allowedStatusesFor, statusChangeNeedsReason } from '../domain/constants'
+import { dateBounds, snapToGranularity, outsideWindow } from '../domain/targetDate'
 import ReasonPrompt from './ReasonPrompt'
 
 export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsActive, levels, templates = [], onClose, onSaved }) {
@@ -28,6 +29,7 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
     est_price: editing?.est_price || '',
     quantity: editing?.quantity ?? 1,
     priority_level_id: editing?.priority_level_id || '',
+    target_date: editing?.target_date || '',
     status: editing?.status || SHOPPING_STATUS.WAITING_FINANCE,
     notes: editing?.notes || '',
     template_id: editing?.template_id || '',
@@ -48,7 +50,11 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
   // Which statuses this person may set here. On a NEW row there is no current
   // status to be locked by, so the row's status is the one being created.
   // The team's own lifecycle (migration 63), not a list compiled in here.
-  const rules = useLookups().statusRules
+  const lk = useLookups()
+  const rules = lk.statusRules
+  // The priority currently chosen decides how the target date is picked.
+  const pickedLevel = levels.find((l) => l.id === f.priority_level_id) || null
+  const dateLimits = dateBounds(pickedLevel)
   const statusTargets = allowedStatusesFor({ isMentor, isFinanceLead }, editing?.status, rules)
   // Fields saved before typed fields existed have no `type` — read them as text.
   const tfields = (template?.fields || []).map((fld) => ({ ...fld, type: fld.type || 'text' }))
@@ -124,6 +130,8 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
       // collapsed both cases to 0.
       quantity: String(f.quantity).trim() === '' ? 1 : Math.max(0, Number(f.quantity) || 0),
       priority_level_id: f.priority_level_id || null,
+      // Blank means no target date was set, which is different from any date.
+      target_date: f.target_date || null,
       notes: f.notes || null,
       template_id: f.template_id || null,
       // Blank means none, not zero — the column is nullable so a row that was
@@ -332,12 +340,40 @@ export default function ShoppingForm({ editing, seasonId, categoryTree, vendorsA
             </div>
           )}
         </div>
+
+        {/* When the team wants it by (issue #11). The priority decides how
+            this is picked: an urgent level is to the day and days out, a
+            routine one by week and weeks out. The bounds come from the same
+            module the list uses, and a weekly pick is snapped to the week's
+            Sunday here as well as in the database — so what the field shows
+            after picking is what will come back from the server. */}
+        <div className="field">
+          <label>{t('targetDate')}</label>
+          <input type="date" value={f.target_date || ''}
+            min={dateLimits.min} max={dateLimits.max || undefined}
+            onChange={(e) => setF((prev) => ({
+              ...prev, target_date: snapToGranularity(e.target.value, pickedLevel),
+            }))} />
+          {f.target_date && dateLimits.weekly && (
+            <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 4 }}>
+              {t('weekOf')} {f.target_date}
+            </div>
+          )}
+          {/* A warning, not a block. A date saved weeks ago can fall outside
+              today's window through nothing but time passing, and refusing to
+              save would make such a row uneditable. */}
+          {outsideWindow(f.target_date, pickedLevel) && (
+            <div style={{ fontSize: 12, color: 'var(--danger)', marginTop: 4 }}>
+              {t('targetDateOutOfRange')}
+            </div>
+          )}
+        </div>
         {statusTargets.length > 0 && (
           <div className="field">
             <label>{t('status')}</label>
             <select value={f.status} onChange={set('status')}>
               {[...new Set([f.status, ...statusTargets])].map((s) => (
-                <option key={s} value={s} disabled={!statusTargets.includes(s)}>{t(s)}</option>
+                <option key={s} value={s} disabled={!statusTargets.includes(s)}>{lk.statusLabel(s)}</option>
               ))}
             </select>
           </div>

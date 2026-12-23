@@ -23,6 +23,12 @@ export default function TransactionForm({ editing, initial, seasonId, accounts, 
   const seed = editing || initial || {}
   const knownVendor = seed.vendor && vendors.some((v) => v.name === seed.vendor)
   const [vendorMode, setVendorMode] = useState(() => (seed.vendor && !knownVendor ? 'other' : 'list'))
+  // A source typed by hand (issue #10). Same shape as the vendor above: a
+  // row that already carries one opens in 'other' mode, so editing it does
+  // not silently drop the name back to the list.
+  const [sourceMode, setSourceMode] = useState(() => (seed.income_source_other ? 'other' : 'list'))
+  const [sourceOther, setSourceOther] = useState(seed.income_source_other || '')
+  const [saveSource, setSaveSource] = useState(false)
   const [fx, setFx] = useState(() => seed.fx_currency ? { currency: seed.fx_currency, amount: seed.fx_amount, rate: seed.fx_rate } : null)
 
   const [f, setF] = useState(() => ({
@@ -32,6 +38,10 @@ export default function TransactionForm({ editing, initial, seasonId, accounts, 
     account_id: seed.account_id || '',
     to_account_id: seed.to_account_id || '',
     income_source_id: seed.income_source_id || '',
+    // Pre-ticked on a NEW income only. An existing row keeps whatever it was
+    // saved with, so opening an old receipt to fix a typo cannot quietly
+    // remove the payer from it.
+    hide_payer: seed.id ? !!seed.hide_payer : true,
     category_id: seed.category_id || '',
     vendor: seed.vendor || '',
     description: seed.description || '',
@@ -275,9 +285,37 @@ export default function TransactionForm({ editing, initial, seasonId, accounts, 
     // check here exists so the message is in Hebrew and arrives before the
     // round trip.
     if (!(total > 0)) { setErr(t('netMustBePositive')); return }
-    if (!f.income_source_id) { setErr(t('requiredField') + ': ' + t('source')); return }
+    const typedSource = sourceMode === 'other' ? sourceOther.trim() : ''
+    if (sourceMode === 'other' ? !typedSource : !f.income_source_id) {
+      setErr(t('requiredField') + ': ' + t('source')); return
+    }
     setErr(''); setBusy(true)
     try {
+      // Receipts on income (issue #10). The column was always there and the
+      // expense path has always written it; income simply never uploaded.
+      const receipt_urls = await uploadReceipts()
+
+      // A typed source the person asked to keep becomes a real source, and
+      // the row then points at it like any other — so it is on the list next
+      // time instead of being retyped, slightly differently, forever.
+      let sourceId = f.income_source_id || null
+      let sourceOtherValue = typedSource || null
+      if (typedSource && saveSource) {
+        const existing = sources.find(
+          (s0) => s0.name.trim().toLowerCase() === typedSource.toLowerCase())
+        if (existing) {
+          // Already on the list under this name: use it rather than creating
+          // a second source that displays identically.
+          sourceId = existing.id
+        } else {
+          const ins = await supabase.from('income_sources')
+            .insert({ name: typedSource }).select('id').single()
+          if (ins.error) throw ins.error
+          sourceId = ins.data.id
+        }
+        sourceOtherValue = null
+      }
+
       const payload = {
         season_id: seasonId,
         type: 'income',
@@ -285,9 +323,14 @@ export default function TransactionForm({ editing, initial, seasonId, accounts, 
         amount: total,
         // One account for the whole income, chosen above.
         account_id: f.account_id,
-        income_source_id: f.income_source_id,
+        // Exactly one of the two, which the database also enforces.
+        income_source_id: sourceId,
+        income_source_other: sourceId ? null : sourceOtherValue,
         description: f.description || null,
         payer_name: f.payer_name || null,
+        hide_payer: !!f.hide_payer,
+        receipt_url: receipt_urls[0] || null,
+        receipt_urls,
         notes: f.notes || null,
         team_scope: f.team_scope || 'both',
         amounts_private: isMentor ? privateAmounts : false,
@@ -485,10 +528,33 @@ export default function TransactionForm({ editing, initial, seasonId, accounts, 
       {showSource && (
         <div className="field">
           <label>{t('source')}</label>
-          <select value={f.income_source_id} onChange={set('income_source_id')}>
-            <option value="">—</option>
-            {sources.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
+          {sourceMode === 'other' ? (
+            <>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input value={sourceOther} onChange={(e) => setSourceOther(e.target.value)}
+                  placeholder={t('sourceOtherHint')} />
+                <button type="button" className="btn btn-sm"
+                  onClick={() => { setSourceMode('list'); setSourceOther(''); setSaveSource(false) }}>↩</button>
+              </div>
+              {/* Offered, not assumed. Most one-off income is exactly that,
+                  and adding every one to the permanent list would make the
+                  dropdown useless within a season. */}
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, cursor: 'pointer' }}>
+                <input type="checkbox" style={{ width: 'auto' }}
+                  checked={saveSource} onChange={(e) => setSaveSource(e.target.checked)} />
+                <span style={{ fontSize: 13 }}>{t('saveAsSource')}</span>
+              </label>
+            </>
+          ) : (
+            <select value={f.income_source_id} onChange={(e) => {
+              if (e.target.value === '__other__') { setSourceMode('other'); setF({ ...f, income_source_id: '' }) }
+              else setF({ ...f, income_source_id: e.target.value })
+            }}>
+              <option value="">—</option>
+              {sources.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              <option value="__other__">{t('sourceOther')}</option>
+            </select>
+          )}
         </div>
       )}
       {f.type === 'in_kind' && (
@@ -588,30 +654,38 @@ export default function TransactionForm({ editing, initial, seasonId, accounts, 
             </div>
           </div>
 
-          <div className="field">
-            <label>{t('receipts')}</label>
-            {/* Already attached — listed so editing a transaction shows what is
-                on it. Previously the form had only a file input, which always
-                renders empty, so an existing receipt looked like none. */}
-            {f.receipt_urls.map((u, i) => (
-              <div key={u} style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 4 }}>
-                <button type="button" className="btn btn-ghost btn-sm"
-                  onClick={() => onPreview?.({ path: u })}>{t('preview')}</button>
-                <span style={{ flex: 1, fontSize: 12, color: 'var(--text-dim)', overflowWrap: 'anywhere' }}>
-                  {u.split('/').pop()}
-                </span>
-                <button type="button" className="btn btn-ghost btn-sm btn-danger"
-                  onClick={() => setF({ ...f, receipt_urls: f.receipt_urls.filter((_, ix) => ix !== i) })}>✕</button>
-              </div>
-            ))}
-            <input type="file" multiple onChange={(e) => setFiles([...(e.target.files || [])])} />
-            {files.length > 0 && (
-              <p style={{ fontSize: 12, color: 'var(--text-faint)', margin: '4px 0 0' }}>
-                {t('willUpload').replace('{n}', files.length)}
-              </p>
-            )}
-          </div>
+
         </>
+      )}
+
+      {/* Receipts, for expense AND income (issue #10). This sat inside the
+          expense block, so an income could never carry the document that
+          proves it — while the save path, the storage bucket and the ZIP
+          export were all already able to handle one. */}
+      {(isExpense || isIncome) && (
+        <div className="field">
+          <label>{t('receipts')}</label>
+          {/* Already attached — listed so editing a transaction shows what is
+              on it. Previously the form had only a file input, which always
+              renders empty, so an existing receipt looked like none. */}
+          {f.receipt_urls.map((u, i) => (
+            <div key={u} style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 4 }}>
+              <button type="button" className="btn btn-ghost btn-sm"
+                onClick={() => onPreview?.({ path: u })}>{t('preview')}</button>
+              <span style={{ flex: 1, fontSize: 12, color: 'var(--text-dim)', overflowWrap: 'anywhere' }}>
+                {u.split('/').pop()}
+              </span>
+              <button type="button" className="btn btn-ghost btn-sm btn-danger"
+                onClick={() => setF({ ...f, receipt_urls: f.receipt_urls.filter((_, ix) => ix !== i) })}>✕</button>
+            </div>
+          ))}
+          <input type="file" multiple onChange={(e) => setFiles([...(e.target.files || [])])} />
+          {files.length > 0 && (
+            <p style={{ fontSize: 12, color: 'var(--text-faint)', margin: '4px 0 0' }}>
+              {t('willUpload').replace('{n}', files.length)}
+            </p>
+          )}
+        </div>
       )}
 
       <div className="field">
@@ -628,6 +702,20 @@ export default function TransactionForm({ editing, initial, seasonId, accounts, 
         )}
       </div>
       <div className="field"><label>{t('payer')}</label><input value={f.payer_name} onChange={set('payer_name')} placeholder={t('payerHint')} /></div>
+      {/* Issue #10: money arriving from a company is not "paid by" anyone,
+          and naming a person on that receipt reads as though it were. Ticked
+          by default on a new income, and only there — the field is still
+          recorded, it is simply left off what is shown and printed. */}
+      {isIncome && (
+        <div className="field">
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+            <input type="checkbox" style={{ width: 'auto' }}
+              checked={!!f.hide_payer} onChange={(e) => setF({ ...f, hide_payer: e.target.checked })} />
+            {t('hidePayer')}
+          </label>
+          <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 2 }}>{t('hidePayerHint')}</div>
+        </div>
+      )}
       {!isExpense && <div className="field"><label>{t('notes')}</label><textarea rows="2" value={f.notes} onChange={set('notes')} /></div>}
 
       {err && <div className="err">{err}</div>}

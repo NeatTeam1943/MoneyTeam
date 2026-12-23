@@ -33,7 +33,7 @@ export default function Dashboard() {
   const { activeId, active } = useSeason()
   const { session, isParent } = useAuth()
   const uid = session?.user?.id || (isParent ? 'guest' : null)
-  const { categoryName, sourceName, categories } = useLookups()
+  const { categoryName, sourceName, categories, statusRules } = useLookups()
   const ts = useTeamScope()
   const [allRows, setAllRows] = useState([])
   const [balances, setBalances] = useState([])
@@ -101,25 +101,65 @@ export default function Dashboard() {
     .filter((r) => r.amount > 0 || ts.all),
   [allRows, byTx, ts])
   const lines = useMemo(() => allLines.filter((l) => ts.matches(l.team_scope)), [allLines, ts])
-  const waiting = useMemo(() => waitingRows.filter(
-    (s) => !s.transaction_id && s.status !== 'cancelled' && s.status !== 'received' && ts.matches(s.team_scope)
-  ).length, [waitingRows, ts])
+  /**
+   * The shopping rows that still count as waiting to be bought.
+   *
+   * "Open" comes from the team's own statuses (migration 63), not from two
+   * status keys written in here. Excluding exactly 'cancelled' and 'received'
+   * counted every status the team added as still-requested, however they had
+   * flagged it — so a status they created and marked closed kept inflating
+   * these figures, with nothing on screen to explain why.
+   *
+   * One list for both the count and the total. They were two filters that
+   * happened to match, and the comment below them promised they could never
+   * disagree; fixing only one of them was enough to make that false.
+   */
+  const waitingOpen = useMemo(() => waitingRows.filter(
+    (s) => !s.transaction_id && statusRules.open.includes(s.status) && ts.matches(s.team_scope)
+  ), [waitingRows, ts, statusRules])
 
-  // What the open requests come to. Same rows the count uses, so the two can
-  // never disagree about which items are "waiting" — and priced with lineTotal
-  // so a quantity of 10 is not counted as one.
-  const requestedTotal = useMemo(() => waitingRows
-    .filter((s) => !s.transaction_id && s.status !== 'cancelled'
-      && s.status !== 'received' && ts.matches(s.team_scope))
-    .reduce((sum, r) => sum + lineTotal(r), 0), [waitingRows, ts])
+  const waiting = waitingOpen.length
+
+  // What those same requests come to, priced with lineTotal so a quantity of
+  // 10 is not counted as one.
+  const requestedTotal = useMemo(
+    () => waitingOpen.reduce((sum, r) => sum + lineTotal(r), 0), [waitingOpen])
 
   const totals = useMemo(() => totalsOf(rows, ts.all), [rows, ts])
+
+  // Every budget's planned amount, added up — the season's whole plan as one
+  // figure. Program-filtered like the rest of the page, so the FRC view does
+  // not measure FRC spending against the combined plan.
+  const plannedTotal = useMemo(() => budgets
+    .filter((b) => ts.matches(b.team_scope))
+    .reduce((sum, b) => sum + (Number(b.amount) || 0), 0), [budgets, ts])
+
 
   // The real money: what the accounts actually hold, carry-over included.
   // Never program-filtered — accounts are shared, and a filtered balance would
   // be a number that does not exist anywhere.
   const cashOnHand = useMemo(
     () => balances.reduce((s, b) => s + (Number(b.balance) || 0), 0), [balances])
+
+  /**
+   * The season's plan against what is committed to it, as three bars.
+   *
+   * Budgets has this per budget; this is the same comparison for the season
+   * as a whole, which is the question the dashboard is for. Issue #13.
+   *
+   *   1. what was planned
+   *   2. what is committed — spent, plus what is still being asked for
+   *   3. the same, with the money actually in the accounts stacked on top
+   *
+   * The third bar is the one worth having: read against the first, the gap
+   * says how much of the plan is still genuinely covered.
+   */
+  const planChart = useMemo(() => [
+    { name: t('plannedTotal'), [t('budgeted')]: plannedTotal },
+    { name: t('committedTotal'), [t('spent')]: totals.expense, [t('requested')]: requestedTotal },
+    { name: t('committedWithBalance'), [t('spent')]: totals.expense,
+      [t('requested')]: requestedTotal, [t('balanceOnHand')]: cashOnHand },
+  ], [plannedTotal, totals.expense, requestedTotal, cashOnHand, t])
 
   // Money that is committed but has not arrived — a post-dated cheque, most
   // often. It is deliberately NOT part of the balance above (migration 57),
@@ -230,6 +270,28 @@ export default function Dashboard() {
         {balances.map((b) => <Stat key={b.id} k={b.name} v={money(b.balance)} c={amountColor(b.balance)} small />)}
         {!balances.length && <div className="empty">{t('noRows')}</div>}
       </div>
+
+      {!isParent && (plannedTotal > 0 || requestedTotal > 0 || totals.expense > 0) && (
+        <>
+          <div className="section-title">{t('planVsCommitted')}</div>
+          <div className="panel panel-pad chart-box" style={{ direction: 'ltr' }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={planChart} margin={{ top: 6, right: 8, left: 8, bottom: 6 }}>
+                <CartesianGrid stroke="var(--line)" vertical={false} />
+                <XAxis dataKey="name" tick={axis} /><YAxis tick={axis} width={72} />
+                <Tooltip contentStyle={tip} formatter={(v) => money(v)} />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                {/* Same colours as the per-budget chart on the Budgets page,
+                    so the two read as the same comparison at two scales. */}
+                <Bar dataKey={t('budgeted')} fill="#8a93a8" radius={[3, 3, 0, 0]} />
+                <Bar dataKey={t('spent')} stackId="c" fill="#ff9100" />
+                <Bar dataKey={t('requested')} stackId="c" fill="#1100ff" />
+                <Bar dataKey={t('balanceOnHand')} stackId="c" fill="#17b26a" radius={[3, 3, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </>
+      )}
 
       <div className="section-title">{t('incomeVsExpense')} · {active?.name || ''}</div>
       <div className="panel panel-pad chart-box-tall" style={{ direction: 'ltr' }}>

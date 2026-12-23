@@ -41,12 +41,6 @@ export default function Transactions() {
   const [loading, setLoading] = useState(true)
   const [zipping, setZipping] = useState(null)   // null | 'n/total'
   const [balances, setBalances] = useState([])
-  const [showBalances, setShowBalances] = useState(() => {
-    try { return localStorage.getItem('mt.tx.balances') === '1' } catch { return false }
-  })
-  useEffect(() => {
-    try { localStorage.setItem('mt.tx.balances', showBalances ? '1' : '0') } catch { /* private mode */ }
-  }, [showBalances])
   const [editing, setEditing] = useState(null)
   const [showForm, setShowForm] = useState(false)
   // "Create another": the values the next form starts from, and a counter that
@@ -279,7 +273,9 @@ export default function Transactions() {
     accountName: lk.accountName[r.account_id] || '',
     toAccountName: lk.accountName[r.to_account_id] || '',
     categoryName: lk.categoryName[r.category_id] || '',
-    sourceName: lk.sourceName[r.income_source_id] || '',
+    // A source typed by hand instead of chosen (issue #10). Falls back
+    // rather than replacing, so a row with a real source is unaffected.
+    sourceName: lk.sourceName[r.income_source_id] || r.income_source_other || '',
     budgetName: (() => {
       const ls = txLines[r.id] || []
       if (ls.length === 0) return ''
@@ -468,24 +464,20 @@ export default function Transactions() {
           recorded. The figures were already loaded here for the Excel export
           and simply never shown — so entering a payment meant leaving for the
           dashboard to check whether the account it came from could cover it.
-          Collapsed by default, remembered per browser: it is a reference, not
-          the reason anyone opened this page. */}
-      <div className="disclosure-row">
-        <button className="disclosure" aria-expanded={showBalances}
-          onClick={() => setShowBalances(!showBalances)}>
-          <span className="disclosure-caret" aria-hidden="true">{showBalances ? '\u25BE' : '\u25B8'}</span>
-          {t('accountBalances')}
-        </button>
+          Always open: it was behind a disclosure that started closed, which
+          meant the figures were only seen by someone who already suspected
+          they needed them. Knowing an account cannot cover a payment is most
+          useful to the person NOT thinking to check. */}
+      <h2 className="section-title section-title-first">{t('accountBalances')}</h2>
+      <div className="stats">
+        {balances.map((b) => (
+          <Stat key={b.id} k={b.name} v={money(b.balance)}
+            c={Number(b.balance) < 0 ? 'var(--danger)' : 'var(--ok)'} small />
+        ))}
+        {!balances.length && <div className="empty">{t('noRows')}</div>}
       </div>
-      {showBalances && (
-        <div className="stats">
-          {balances.map((b) => (
-            <Stat key={b.id} k={b.name} v={money(b.balance)}
-              c={Number(b.balance) < 0 ? 'var(--danger)' : 'var(--ok)'} small />
-          ))}
-          {!balances.length && <div className="empty">{t('noRows')}</div>}
-        </div>
-      )}
+
+      <h2 className="section-title">{t('transactions')}</h2>
 
       <div className="toolbar">
         <SortControls sort={sort} setSort={setSort} columns={[
@@ -627,7 +619,7 @@ export default function Transactions() {
                     {r.description || r.vendor || '—'}
                   </button>
                 </td>
-                {!isParent && <td style={{ color: 'var(--text-dim)' }}>{r.payer_display || '—'}</td>}
+                {!isParent && <td style={{ color: 'var(--text-dim)' }}>{(r.hide_payer ? '' : r.payer_display) || '—'}</td>}
                 {!isParent && (
                   <td>
                     {(() => {
@@ -732,7 +724,7 @@ export default function Transactions() {
                as "the feature is missing" rather than "nothing was filled
                in". An em dash says which. */
             { label: t('paymentMethod'), value: paymentMethodsOf(detail) || '—' },
-            !isParent && { label: t('payer'), value: detail.payer_display },
+            !isParent && !detail.hide_payer && { label: t('payer'), value: detail.payer_display },
             { label: t('notes'), value: detail.notes, style: { whiteSpace: 'pre-wrap' } },
           ]}
           footer={(txLines[detail.id] || []).length > 1 && (

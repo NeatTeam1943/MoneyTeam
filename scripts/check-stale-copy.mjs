@@ -442,6 +442,10 @@ const WITHHELD = new Set([
   'receipt_url', 'receipt_urls',
   'approval', 'proposed_by', 'decided_by', 'decided_at', 'decision_note',
   'created_at', 'created_by', 'updated_at',
+  // Only controls whether payer_name is displayed, and payer_name is itself
+  // withheld above — a guest has nothing for this flag to act on, so adding
+  // it to their view would widen what they can read for no benefit.
+  'hide_payer',
 ])
 
 // Columns of public.transactions, read out of the migrations themselves.
@@ -514,6 +518,84 @@ for (const view of [...queried].sort()) {
   }
 }
 
-bad += inlineSize + lockLeak + unguardedPayer + unbranched + bareUid + statusCopy + undef + ruleDrift + handlerArgs + calledMaps + missingCols
+// --- a status name must come from the team's table, not from t() ----------
+// The statuses are editable (migration 63), so only the eight that ship with
+// the app have translation keys. t(someStatus) therefore WORKS on every
+// built-in status and silently prints the raw key for every status the team
+// adds — the failure only shows up on data no fixture has. Issue #12.
+//
+// Both forms matter. The obvious one is t(row.status). The one that actually
+// shipped was t(s), inside a .map() over a list of statuses, where nothing
+// about the name `s` says what it holds — so the variable name cannot be
+// what this looks for. Instead, any t() on a short identifier is flagged
+// when the code just before it is iterating statuses.
+//
+// lk.statusLabel() falls back to t() for the built-ins, so there is no case
+// left where calling t() on a status is the right thing to do.
+const STATUS_CONTEXT = /\b(targets|bulkTargets|statusTargets|selectable|statuses|\.status)\b/
+let statusViaT = 0
+const flagStatusT = (f, text, index, snippet) => {
+  const line = text.slice(0, index).split('\n').length
+  statusViaT++
+  console.log(`  STATUS NAME FROM t(): ${f}:${line}  ${snippet}`)
+  console.log('         prints the raw key for any status the team added themselves.')
+  console.log('         Use lk.statusLabel(...) — it falls back to t() for the built-ins.')
+}
+
+for (const f of walk('src')) {
+  // The fallback to t() legitimately lives in statusLabel itself.
+  if (f === 'src/context/LookupsContext.jsx') continue
+  const text = src(f)
+
+  // t(row.status) / t(status)
+  for (const m of text.matchAll(/\bt\(\s*(?:[A-Za-z_$][\w$]*\.)?status\b\s*(?:\|\|[^)]*)?\)/g)) {
+    flagStatusT(f, text, m.index, m[0])
+  }
+  // t(s) and friends, where the surrounding code is iterating statuses.
+  for (const m of text.matchAll(/\bt\(\s*([A-Za-z_$][\w$]{0,2})\s*\)/g)) {
+    const before = text.slice(Math.max(0, m.index - 400), m.index)
+    if (STATUS_CONTEXT.test(before)) flagStatusT(f, text, m.index, m[0])
+  }
+}
+
+// --- adding a column to transactions means rebuilding its view -------------
+// Postgres expands `*` when a view is CREATED and freezes the column list.
+// `select t.*` therefore does NOT pick up a column added later: the column
+// exists, the app writes it, and every read comes back undefined with nothing
+// failing to say so. The column-vs-view rule below skips `t.*` views for
+// exactly the wrong reason — it assumes they always have everything.
+//
+// What matters is ORDER. A column added before the view was last rebuilt is
+// fine, because that rebuild picked it up; only a column added after the last
+// rebuild is missing. Checking "adds a column => rebuilds in the same file"
+// flagged four historical migrations that migration 54 had already fixed, and
+// a check that cries wolf is one nobody reads.
+//
+// Caught when income_source_other and hide_payer were added in migration 65
+// and reached no screen at all.
+let unrebuiltView = 0
+{
+  const ordered = [...migrationFiles].sort(
+    (a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0))
+  const rebuildsView = (text) =>
+    /create\s+(or replace\s+)?view\s+public\.transactions_view/i.test(text)
+  const addsColumn = (text) =>
+    /alter table\s+public\.transactions\b[\s\S]{0,400}?add column/i.test(text)
+
+  let lastRebuild = -1
+  ordered.forEach((f, i) => { if (rebuildsView(src(`${MIGRATIONS_DIR}/${f}`))) lastRebuild = i })
+
+  ordered.forEach((f, i) => {
+    if (i <= lastRebuild) return
+    if (!addsColumn(src(`${MIGRATIONS_DIR}/${f}`))) return
+    unrebuiltView++
+    console.log(`  COLUMN ADDED TO transactions AFTER THE LAST VIEW REBUILD: ${f}`)
+    console.log('         transactions_view is `select t.*`, which Postgres froze when the')
+    console.log(`         view was last created (${ordered[lastRebuild] || 'never'}) — the new column`)
+    console.log('         reads as undefined in the UI. Recreate the view in this migration.')
+  })
+}
+
+bad += inlineSize + lockLeak + unguardedPayer + unbranched + bareUid + statusCopy + undef + ruleDrift + handlerArgs + calledMaps + missingCols + statusViaT + unrebuiltView
 console.log(bad ? `\n  ${bad} problem(s)` : '  no stale strings')
 process.exit(bad ? 1 : 0)

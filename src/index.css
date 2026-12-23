@@ -368,6 +368,12 @@ table.data th.num { text-align: end; }
 
 .empty { text-align: center; padding: 48px 20px; color: var(--text-faint); }
 .section-title { font-size: 13px; color: var(--text-faint); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; margin: 26px 0 12px; }
+/* The first heading on a page has nothing above it to be separated from, and
+   the 26px pushed the whole screen down by a blank band. */
+.section-title-first { margin-top: 0; }
+/* "No rows" is a message, not a card: without this it became one narrow grid
+   column with the rest of the row left empty beside it. */
+.stats > .empty { grid-column: 1 / -1; padding: 24px 20px; }
 .err { color: var(--danger); font-size: 13px; margin-top: 8px; font-weight: 600; }
 .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 18px; }
 .tab { padding: 8px 14px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); background: var(--panel); color: var(--text-dim); font-weight: 600; font-size: 14px; }

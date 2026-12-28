@@ -28,6 +28,7 @@ export function reportAlerts(rows) {
         amount: roundMoney(amount),
         spent: roundMoney(spent),
         by: roundMoney(spent - amount),
+        note: r.overspend_note || null,
         pct: amount > 0 ? roundMoney((spent / amount) * 100) : null,
       })
     } else if (amount > 0) {

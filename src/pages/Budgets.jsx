@@ -16,6 +16,7 @@ import { buildOwnership } from '../domain/budgetOwnership'
 import { splitByExclusivity } from '../lib/teamScope'
 import { budgetFundingGap } from '../domain/goals'
 import BudgetRaise from '../components/BudgetRaise'
+import OverspendNote from '../components/OverspendNote'
 import RaiseLog from '../components/RaiseLog'
 import { roundMoney } from '../domain/money'
 import { GROUPING, SCOPE } from '../domain/constants'
@@ -541,10 +542,14 @@ export default function Budgets() {
                           </span>
                         )}
                       </span>
+                      {/* On the part, not the group: the note belongs to one
+                          real budget, and FTC can be over while FRC is not. */}
+                      <OverspendNote budget={p} canEdit={canBudget} onSaved={load} />
                     </div>
                   ))}
                 </div>
               )}
+              {!r.isGroup && <OverspendNote budget={r} canEdit={canBudget} onSaved={load} />}
               {!r.isGroup && r.team_scope === SCOPE.BOTH && r.spentInScope !== r.spent && (
                 <div style={{ marginTop: 6, fontSize: 12, color: 'var(--text-faint)' }}>
                   {t('sharedPotNote').replace('{v}', money(r.spentInScope))}

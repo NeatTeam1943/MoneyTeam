@@ -35,7 +35,14 @@ export default function ReportAlerts({ alerts }) {
               <tbody>
                 {alerts.over.map((o) => (
                   <tr key={o.id}>
-                    <td>{o.label}</td>
+                    <td>
+                      {o.label}
+                      {o.note && (
+                        <div style={{ color: 'var(--text-dim)', fontSize: 12, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                          <bdi>{o.note}</bdi>
+                        </div>
+                      )}
+                    </td>
                     <td className="num mono">{money(o.amount)}</td>
                     <td className="num mono">{money(o.spent)}</td>
                     <td className="num mono" style={{ color: 'var(--danger)', fontWeight: 700 }}>

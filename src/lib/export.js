@@ -51,6 +51,7 @@ export function exportBudgets(rows, meta = {}) {
       'נותר': (Number(r.amount) || 0) - (Number(r.spent) || 0),
       'אחוז': r.amount > 0 ? Math.round((r.spent / r.amount) * 100) : 0,
       'סטטוס': r.spent > r.amount ? 'חריגה' : (r.amount > 0 && r.spent / r.amount < 0.25 ? 'כמעט לא נוצל' : ''),
+      'סיבת החריגה': r.spent > r.amount ? (r.overspend_note || '') : '',
     }))
 
   const over = data.filter((r) => r['סטטוס'] === 'חריגה')
